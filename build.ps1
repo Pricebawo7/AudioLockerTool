@@ -16,13 +16,14 @@ New-Item -ItemType Directory -Force build, publish | Out-Null
 $flags = '-std=c++20', '-Os', '-flto', '-fno-exceptions', '-fno-rtti', '-DUNICODE', '-D_UNICODE',
          '-D_WIN32_WINNT=0x0A00', '-Wall', '-Wextra', '-Wno-missing-field-initializers', '-static', '-s'
 $libs = '-lole32', '-luuid', '-luser32', '-lgdi32', '-lgdiplus', '-lshell32', '-ladvapi32', '-lcomctl32', '-ldwmapi', '-luxtheme'
-$app = 'src/core/core.cpp', 'src/win/app.cpp', 'src/win/window.cpp', 'src/win/audio.cpp'
+$core = 'src/core/core.cpp', 'src/core/languages.cpp'
+$app = $core + @('src/win/app.cpp', 'src/win/window.cpp', 'src/win/audio.cpp')
 
 & $windres --include-dir src/res src/res/app.rc -O coff -o build/app.res.o
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
 if ($Test) {
-    & $clang @flags -municode -mconsole tests/tests.cpp src/core/core.cpp -o build/tests.exe
+    & $clang @flags -municode -mconsole tests/tests.cpp @core -o build/tests.exe
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     & ./build/tests.exe
     if ($LASTEXITCODE) { exit $LASTEXITCODE }

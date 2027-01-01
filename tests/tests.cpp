@@ -156,10 +156,26 @@ void Display() {
     CHECK(StatusText(settings, connected, false, de) == L"Limit greift");
     CHECK(StatusText(settings, connected, false, TextsFor(Language::English)) == L"Limiting");
 
-    CHECK(ResolveLanguage("", true) == Language::German);
-    CHECK(ResolveLanguage("", false) == Language::English);
-    CHECK(ResolveLanguage("en", true) == Language::English);
-    CHECK(ResolveLanguage("de", false) == Language::German);
+    CHECK(ResolveLanguage("", "de") == Language::German);
+    CHECK(ResolveLanguage("", "ja") == Language::Japanese);
+    CHECK(ResolveLanguage("", "nl") == Language::English);
+    CHECK(ResolveLanguage("", "") == Language::English);
+    CHECK(ResolveLanguage("en", "de") == Language::English);
+    CHECK(ResolveLanguage("uk", "de") == Language::Ukrainian);
+
+    // Jede Sprache ist vollständig und über ihr Kürzel wiederzufinden.
+    for (int i = 0; i < kLanguageCount; i++) {
+        Language language = static_cast<Language>(i);
+        CHECK(ResolveLanguage(LanguageCode(language), "de") == language);
+        CHECK(Parse(std::string("language=") + LanguageCode(language) + "\n").language == LanguageCode(language));
+        const Strings& t = TextsFor(language);
+        for (const wchar_t* text : {t.subtitle, t.output, t.input, t.limiterOn, t.maximum, t.current, t.noDevice,
+                                    t.notConnected, t.off, t.paused, t.limiting, t.watching, t.missingSuffix,
+                                    t.startMinimized, t.startWithWindows, t.open, t.pause, t.resume, t.exit,
+                                    t.pausedSuffix, t.trayHint})
+            CHECK(text && *text);
+        CHECK(wcslen(t.trayHint) < 256 && wcslen(t.pausedSuffix) + 7 < 128);   // Grenzen von Windows
+    }
 }
 
 void SettingsText() {
@@ -178,7 +194,7 @@ void SettingsText() {
     CHECK(cleaned.output.limit == 100);
     CHECK(cleaned.input.limit == 0);
     CHECK(Parse("output.limit=abc\n").output.limit == 50);
-    CHECK(Parse("language=fr\n").language.empty());
+    CHECK(Parse("language=xx\n").language.empty());
 }
 
 void AutostartEntry() {

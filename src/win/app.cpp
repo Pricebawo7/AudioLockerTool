@@ -148,7 +148,7 @@ void App::SetStartWithWindows(bool value) {
 }
 
 void App::SetLanguage(Language language) {
-    settings_.language = language == Language::German ? "de" : "en";
+    settings_.language = LanguageCode(language);
     Schedule();
     UpdateTray(NIM_MODIFY);
     if (window_) window_->ApplyTexts();

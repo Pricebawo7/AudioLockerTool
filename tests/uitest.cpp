@@ -1,9 +1,11 @@
 // Fenster-Test mit Attrappen: das Fenster liegt außerhalb des Bildschirms und nimmt keinen Fokus.
 // Aufruf: uitest.exe [bild.png [en]]
+//         uitest.exe blatt.png all     (ein Übersichtsblatt mit allen Sprachen)
 #include <windows.h>
 #include <commctrl.h>
 #include <gdiplus.h>
 
+#include <functional>
 #include <string>
 
 #include "../src/win/app.h"
@@ -54,6 +56,51 @@ std::wstring TextOf(HWND control) {
     return text;
 }
 
+// Passt die Beschriftung samt Häkchen in das Steuerelement?
+bool Fits(HWND control) {
+    wchar_t type[32], text[128];
+    GetClassNameW(control, type, ARRAYSIZE(type));
+    GetWindowTextW(control, text, ARRAYSIZE(text));
+    RECT rect;
+    GetClientRect(control, &rect);
+    HDC dc = GetDC(control);
+    SelectObject(dc, reinterpret_cast<HFONT>(SendMessageW(control, WM_GETFONT, 0, 0)));
+    SIZE size{};
+    GetTextExtentPoint32W(dc, text, lstrlenW(text), &size);
+    ReleaseDC(control, dc);
+    int box = lstrcmpiW(type, L"Button") == 0 ? MulDiv(26, static_cast<int>(GetDpiForWindow(control)), 96) : 0;
+    return size.cx + box <= rect.right;
+}
+
+// Alle Sprachen nebeneinander in ein Bild (4 Spalten).
+bool SaveSheet(HWND window, const wchar_t* path, const std::function<void(int)>& select) {
+    RECT rect;
+    GetWindowRect(window, &rect);
+    int width = rect.right - rect.left, height = rect.bottom - rect.top, columns = 4;
+    Gdiplus::Bitmap sheet(width * columns, height * ((kLanguageCount + columns - 1) / columns));
+    Gdiplus::Graphics g(&sheet);
+    HDC screen = GetDC(nullptr);
+    for (int i = 0; i < kLanguageCount; i++) {
+        select(i);
+        SetFocus(nullptr);
+        Pump(150);
+        HDC dc = CreateCompatibleDC(screen);
+        HBITMAP bitmap = CreateCompatibleBitmap(screen, width, height);
+        HGDIOBJ old = SelectObject(dc, bitmap);
+        PrintWindow(window, dc, 2);
+        SelectObject(dc, old);
+        {
+            Gdiplus::Bitmap image(bitmap, nullptr);
+            g.DrawImage(&image, (i % columns) * width, (i / columns) * height, width, height);
+        }
+        DeleteObject(bitmap);
+        DeleteDC(dc);
+    }
+    ReleaseDC(nullptr, screen);
+    const CLSID png = {0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
+    return sheet.Save(path, &png, nullptr) == Gdiplus::Ok;
+}
+
 std::string ReadAll(const std::wstring& path) {
     std::string text(4096, '\0');
     HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
@@ -100,6 +147,7 @@ int wmain(int argc, wchar_t** argv) {
     config.runStore = &runStore;
     config.exePath = L"C:\\Test\\Hushlid.exe";
     config.tray = false;
+    config.offscreen = true;
     FakeState *box = nullptr, *mic = nullptr;
     config.createAudio = [&](HWND) {
         auto fake = std::make_unique<FakeSystem>();
@@ -116,7 +164,6 @@ int wmain(int argc, wchar_t** argv) {
         app.ShowWindow();
         CHECK(app.Window() != nullptr);
         HWND handle = app.Window()->Handle();
-        SetWindowPos(handle, nullptr, -20000, -20000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         Pump(100);
 
         auto control = [&](int id) { return app.Window()->Control(id); };
@@ -161,7 +208,7 @@ int wmain(int argc, wchar_t** argv) {
         app.TogglePause();
         CHECK(box->volume == 40);
 
-        if (argc > 1) {
+        if (argc > 1 && !(argc > 2 && std::wstring(argv[2]) == L"all")) {
             app.Channel(Flow::Input).limit = 60;
             app.Changed(true);
             box->volume = 95;
@@ -182,6 +229,18 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(TextOf(control(kIdStartWithWindows)) == L"Start with Windows");
         select(0);
         CHECK(TextOf(control(kIdStartWithWindows)) == L"Mit Windows starten");
+        // In jeder Sprache passen die Beschriftungen.
+        for (int i = 0; i < kLanguageCount; i++) {
+            select(i);
+            for (int id : {int{kIdStartMinimized}, int{kIdStartWithWindows}, kIdOutput + kIdEnabled, kIdInput + kIdEnabled})
+                CHECK(Fits(control(id)));
+            for (HWND child = GetWindow(app.Window()->Handle(), GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
+                wchar_t type[32];
+                GetClassNameW(child, type, ARRAYSIZE(type));
+                if (lstrcmpiW(type, L"Static") == 0) CHECK(Fits(child));
+            }
+        }
+        if (argc > 2 && std::wstring(argv[2]) == L"all") CHECK(SaveSheet(app.Window()->Handle(), argv[1], select));
         select(1);
         Pump(600);
         CHECK(Parse(ReadAll(directory + L"\\settings.ini")).language == "en");

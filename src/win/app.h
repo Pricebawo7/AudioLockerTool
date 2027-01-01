@@ -27,7 +27,8 @@ struct AppConfig {
     // Bekommt das Hilfsfenster, an das die Audio-Ereignisse gehen.
     std::function<std::unique_ptr<IAudioSystem>(HWND)> createAudio;
     bool tray = true;   // Prüfläufe ohne Tray-Symbol
-    bool systemGerman = false;   // Windows-Anzeigesprache ist Deutsch
+    bool offscreen = false;   // Prüfläufe: Fenster außerhalb des Bildschirms, nie mit Fokus
+    std::string systemLanguage;   // Windows-Anzeigesprache, z. B. "de"
 };
 
 class App {
@@ -41,6 +42,7 @@ public:
 
     // Für das Fenster
     HINSTANCE Instance() const { return config_.instance; }
+    bool Offscreen() const { return config_.offscreen; }
     ChannelSettings& Channel(Flow flow) { return flow == Flow::Output ? settings_.output : settings_.input; }
     const FlowState& State(Flow flow) const { return service_->Latest().Of(flow); }
     bool Paused() const { return service_->Paused(); }
@@ -48,7 +50,7 @@ public:
     void SetStartMinimized(bool value);
     bool StartWithWindows() const { return autostart_.IsEnabled(); }
     void SetStartWithWindows(bool value);
-    Language CurrentLanguage() const { return ResolveLanguage(settings_.language, config_.systemGerman); }
+    Language CurrentLanguage() const { return ResolveLanguage(settings_.language, config_.systemLanguage); }
     const Strings& T() const { return TextsFor(CurrentLanguage()); }
     void SetLanguage(Language language);
     // immediate = sofort anwenden; sonst verzögert (beim Ziehen soll nicht jeder Wert greifen)

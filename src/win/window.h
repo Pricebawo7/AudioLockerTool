@@ -55,6 +55,7 @@ private:
     void ApplyLimitText(int flow);
     void CreateControls();
     void Layout();
+    int TextWidth(const wchar_t* text, HFONT font) const;   // in Pixeln bei 96 dpi
     void CreateFonts();
     void Paint(HDC target);
     void PaintCard(HDC dc, int flow);

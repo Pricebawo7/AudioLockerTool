@@ -25,7 +25,6 @@ constexpr COLORREF kLimit = RGB(0xFF, 0x9F, 0x43);
 
 // Maße bei 96 dpi
 constexpr int kWidth = 444, kHeight = 558;
-constexpr const wchar_t* kLanguages[] = {L"Deutsch", L"English"};   // Reihenfolge wie enum Language
 constexpr int kCardX = 20, kCardWidth = 404, kCardHeight = 192, kCardTop = 76, kCardGap = 12, kPadding = 16;
 
 int CardY(int flow) { return kCardTop + flow * (kCardHeight + kCardGap); }
@@ -144,6 +143,12 @@ bool MainWindow::Create() {
 }
 
 void MainWindow::Show() {
+    if (app_.Offscreen()) {
+        SetWindowLongPtrW(window_, GWL_EXSTYLE, GetWindowLongPtrW(window_, GWL_EXSTYLE) | WS_EX_NOACTIVATE);
+        SetWindowPos(window_, nullptr, -20000, -20000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        ::ShowWindow(window_, SW_SHOWNOACTIVATE);
+        return;
+    }
     ::ShowWindow(window_, IsIconic(window_) ? SW_RESTORE : SW_SHOW);
     SetForegroundWindow(window_);
     if (!IsChild(window_, GetFocus())) SetFocus(cards_[0].enabled);
@@ -181,7 +186,8 @@ void MainWindow::CreateControls() {
 
     language_ = make(L"COMBOBOX", L"", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_TABSTOP, kIdLanguage);
     SetWindowTheme(language_, L"DarkMode_CFD", L"Combobox");
-    for (const wchar_t* name : kLanguages) SendMessageW(language_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
+    for (int i = 0; i < kLanguageCount; i++)
+        SendMessageW(language_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(LanguageName(static_cast<Language>(i))));
 }
 
 void MainWindow::ApplyTexts() {
@@ -196,15 +202,20 @@ void MainWindow::ApplyTexts() {
     SetWindowTextW(startMinimized_, t.startMinimized);
     SetWindowTextW(startWithWindows_, t.startWithWindows);
     SendMessageW(language_, CB_SETCURSEL, static_cast<WPARAM>(app_.CurrentLanguage()), 0);
+    Layout();   // Schrift und Breiten hängen von der Sprache ab
     Refresh();
-    InvalidateRect(window_, nullptr, TRUE);
     for (HWND child = GetWindow(window_, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
         InvalidateRect(child, nullptr, TRUE);
 }
 
 void MainWindow::CreateFonts() {
+    Language language = app_.CurrentLanguage();
+    const wchar_t* face = language == Language::Japanese ? L"Yu Gothic UI"
+                          : language == Language::Chinese ? L"Microsoft YaHei UI"
+                          : language == Language::Korean ? L"Malgun Gothic"
+                                                         : L"Segoe UI";
     auto font = [&](int height, int weight) {
-        return CreateFontW(-S(height), 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+        return CreateFontW(-S(height), 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, face);
     };
     for (HFONT old : {fontText_, fontBold_, fontTitle_})
         if (old) DeleteObject(old);
@@ -223,24 +234,27 @@ void MainWindow::Layout() {
     for (int flow = 0; flow < 2; flow++) {
         Card& card = cards_[flow];
         int x = kCardX + kPadding, y = CardY(flow) + kPadding, width = kCardWidth - 2 * kPadding;
-        place(card.title, x, y, 220, 24, fontBold_);
-        place(card.enabled, x + width - 100, y, 100, 24, fontText_);
+        const Strings& t = app_.T();
+        int box = std::max(100, TextWidth(t.limiterOn, fontText_) + 34);   // 26 für das Häkchen
+        place(card.title, x, y, width - box - 6, 24, fontBold_);
+        place(card.enabled, x + width - box, y, box, 24, fontText_);
         SendMessageW(card.device, CB_SETITEMHEIGHT, static_cast<WPARAM>(-1), S(22));
         SendMessageW(card.device, CB_SETITEMHEIGHT, 0, S(26));
         place(card.device, x, y + 34, width, 260, fontText_);
-        place(card.maximum, x, y + 79, 66, 20, fontText_);
-        place(card.slider, x + 70, y + 74, width - 70 - 76, 30, fontText_);
+        int label = std::max(66, TextWidth(t.maximum, fontText_) + 4);
+        place(card.maximum, x, y + 79, label, 20, fontText_);
+        place(card.slider, x + label + 4, y + 74, width - label - 4 - 76, 30, fontText_);
         SendMessageW(card.slider, TBM_SETTHUMBLENGTH, S(22), 0);
         place(card.limit, x + width - 68, y + 79, 46, 20, fontText_);
     }
 
     SendMessageW(language_, CB_SETITEMHEIGHT, static_cast<WPARAM>(-1), S(20));
     SendMessageW(language_, CB_SETITEMHEIGHT, 0, S(24));
-    place(language_, kCardX + kCardWidth - 96, 25, 96, 120, fontText_);
+    place(language_, kCardX + kCardWidth - 110, 25, 110, 340, fontText_);
 
     int y = CardY(1) + kCardHeight + 14;
-    place(startMinimized_, kCardX, y, 250, 24, fontText_);
-    place(startWithWindows_, kCardX, y + 28, 250, 24, fontText_);
+    place(startMinimized_, kCardX, y, kCardWidth, 24, fontText_);
+    place(startWithWindows_, kCardX, y + 28, kCardWidth, 24, fontText_);
 
     if (icon_) DestroyIcon(icon_);
     icon_ = static_cast<HICON>(LoadImageW(app_.Instance(), MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, S(36), S(36), 0));
@@ -251,6 +265,16 @@ void MainWindow::Layout() {
     SetWindowPos(window_, nullptr, 0, 0, size.right - size.left, size.bottom - size.top,
                  SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     InvalidateRect(window_, nullptr, TRUE);
+}
+
+int MainWindow::TextWidth(const wchar_t* text, HFONT font) const {
+    HDC dc = GetDC(window_);
+    HGDIOBJ old = SelectObject(dc, font);
+    SIZE size{};
+    GetTextExtentPoint32W(dc, text, lstrlenW(text), &size);
+    SelectObject(dc, old);
+    ReleaseDC(window_, dc);
+    return MulDiv(size.cx, 96, dpi_) + 1;
 }
 
 RECT MainWindow::CardInfoRect(int flow) const {
@@ -496,7 +520,7 @@ void MainWindow::Paint(HDC target) {
     Fill(dc, client, kPage);
     DrawIconEx(dc, S(20), S(20), icon_, S(36), S(36), 0, nullptr, DI_NORMAL);
     Text(dc, kAppName, R(68, 14, 300, 30), fontTitle_, kText, DT_LEFT | DT_VCENTER);
-    Text(dc, app_.T().subtitle, R(68, 42, 230, 20), fontText_, kMuted, DT_LEFT | DT_VCENTER);
+    Text(dc, app_.T().subtitle, R(68, 42, 236, 20), fontText_, kMuted, DT_LEFT | DT_VCENTER);
     PaintCard(dc, 0);
     PaintCard(dc, 1);
 
@@ -564,10 +588,10 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         bool selected = (item->itemState & ODS_SELECTED) && !(item->itemState & ODS_COMBOBOXEDIT);
         Fill(item->hDC, item->rcItem, selected ? kTrack : kField);
         if (item->CtlID == kIdLanguage) {
-            if (item->itemID < ARRAYSIZE(kLanguages)) {
+            if (item->itemID < static_cast<UINT>(kLanguageCount)) {
                 RECT rect = item->rcItem;
                 rect.left += S(6);
-                Text(item->hDC, kLanguages[item->itemID], rect, fontText_, kText, DT_LEFT | DT_VCENTER);
+                Text(item->hDC, LanguageName(static_cast<Language>(item->itemID)), rect, fontText_, kText, DT_LEFT | DT_VCENTER);
             }
         } else if (item->itemID != static_cast<UINT>(-1)) {
             Card& card = cards_[item->CtlID / 100 == 1 ? 0 : 1];

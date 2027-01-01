@@ -11,7 +11,7 @@ it back down right away. Lower values are left alone.
 **Tiny:** a single portable exe of about 0.6 MB, no installation, no runtime. In the tray it uses about 2 MB
 of private memory (13 MB working set). Written in C++ on the plain Windows API.
 
-The user interface is available in **English and German**. It follows your Windows display language; you can switch at the top right of the window.
+The user interface is available in **12 languages**: English, Deutsch, Español, Français, Italiano, Polski, Türkçe, Русский, Українська, 日本語, 中文, 한국어. It follows your Windows display language; you can switch at the top right of the window.
 
 <img src="docs/screenshot.png" alt="Hushlid window with volume limits for output and microphone" width="380">
 
@@ -30,7 +30,7 @@ The user interface is available in **English and German**. It follows your Windo
 - Start minimized and start with Windows (no admin rights)
 - Survives unplugging and replugging USB headsets
 - Dark user interface
-- English and German
+- 12 languages
 
 ## Download
 
@@ -74,7 +74,7 @@ dotnet run --project tools/IconGen -- .
 
 | Folder | Content |
 |---|---|
-| `src/core` | limiter logic and settings, no Windows dependencies |
+| `src/core` | limiter logic, settings and all texts (`languages.cpp`), no Windows dependencies |
 | `src/win` | window, tray, audio (Core Audio), autostart |
 | `src/res` | icons, manifest, version info |
 | `tests` | logic and window tests with fake devices |
@@ -100,7 +100,7 @@ privaten Arbeitsspeicher (13 MB Arbeitssatz).
 - „Minimiert im Tray starten“ und „Mit Windows starten“ (ohne Admin-Rechte)
 - Übersteht das Ab- und Anstecken von USB-Headsets
 - Dunkle Oberfläche
-- Deutsch und Englisch: richtet sich nach Windows, oben rechts umstellbar
+- 12 Sprachen (English, Deutsch, Español, Français, Italiano, Polski, Türkçe, Русский, Українська, 日本語, 中文, 한국어): richtet sich nach Windows, oben rechts umstellbar
 
 ### Download
 

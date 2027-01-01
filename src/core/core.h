@@ -33,19 +33,24 @@ struct IAudioSystem {
 
 // ---- Sprache ----
 
-enum class Language { German, English };
+enum class Language { German, English, Spanish, French, Italian, Polish, Turkish, Russian, Ukrainian, Japanese, Chinese, Korean };
+inline constexpr int kLanguageCount = 12;
 
 struct Strings {
-    const wchar_t *subtitle, *output, *input, *limiterOn, *maximum, *current, *device;
+    const wchar_t *subtitle, *output, *input, *limiterOn, *maximum, *current;
     const wchar_t *noDevice, *notConnected, *off, *paused, *limiting, *watching, *missingSuffix;
     const wchar_t *startMinimized, *startWithWindows;
-    const wchar_t *open, *pause, *resume, *exit, *pausedSuffix, *trayHint, *language;
+    const wchar_t *open, *pause, *resume, *exit, *pausedSuffix, *trayHint;
 };
 
 const Strings& TextsFor(Language language);
 
-// "de"/"en" aus den Einstellungen; leer = nach der Windows-Anzeigesprache.
-Language ResolveLanguage(const std::string& setting, bool windowsIsGerman);
+const char* LanguageCode(Language language);
+const wchar_t* LanguageName(Language language);
+bool IsLanguageCode(const std::string& code);
+
+// Wahl aus den Einstellungen, sonst die Windows-Anzeigesprache, sonst Englisch.
+Language ResolveLanguage(const std::string& setting, const std::string& windowsCode);
 
 // ---- Regel ----
 
@@ -71,7 +76,7 @@ struct Settings {
     bool startMinimized = false;
     bool startWithWindows = false;
     bool closeHintShown = false;
-    std::string language;   // "de", "en" oder leer = wie Windows
+    std::string language;   // Kürzel wie "de" oder leer = wie Windows
     bool operator==(const Settings&) const = default;
 };
 

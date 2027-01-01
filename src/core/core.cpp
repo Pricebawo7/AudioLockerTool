@@ -21,32 +21,6 @@ bool Enforce(IAudioDevice& device, int limit, bool& written) {
     return true;
 }
 
-// ---- Sprache ----
-
-const Strings& TextsFor(Language language) {
-    static const Strings german = {
-        L"Deckel auf die Lautstärke", L"Ausgabe", L"Eingabe (Mikrofon)", L"Limiter an", L"Maximum", L"Aktuell: ", L"Gerät",
-        L"Kein Gerät", L"Nicht verbunden", L"Aus", L"Pausiert", L"Limit greift", L"Überwacht", L" (nicht verbunden)",
-        L"Minimiert im Tray starten", L"Mit Windows starten",
-        L"Öffnen", L"Limiter pausieren", L"Limiter aktivieren", L"Beenden", L" (pausiert)",
-        L"Läuft im Infobereich weiter. Beenden über Rechtsklick auf das Symbol.", L"Sprache",
-    };
-    static const Strings english = {
-        L"Put a lid on your volume", L"Output", L"Input (microphone)", L"Limiter on", L"Maximum", L"Current: ", L"Device",
-        L"No device", L"Not connected", L"Off", L"Paused", L"Limiting", L"Watching", L" (not connected)",
-        L"Start minimized to tray", L"Start with Windows",
-        L"Open", L"Pause limiter", L"Resume limiter", L"Quit", L" (paused)",
-        L"Still running in the tray. Right-click the icon to quit.", L"Language",
-    };
-    return language == Language::German ? german : english;
-}
-
-Language ResolveLanguage(const std::string& setting, bool windowsIsGerman) {
-    if (setting == "de") return Language::German;
-    if (setting == "en") return Language::English;
-    return windowsIsGerman ? Language::German : Language::English;
-}
-
 // ---- UTF-8 ----
 
 std::string ToUtf8(const std::wstring& text) {
@@ -159,7 +133,7 @@ Settings Parse(const std::string& text) {
         else if (key == "startMinimized") s.startMinimized = value == "1";
         else if (key == "startWithWindows") s.startWithWindows = value == "1";
         else if (key == "closeHintShown") s.closeHintShown = value == "1";
-        else if (key == "language" && (value == "de" || value == "en")) s.language = value;
+        else if (key == "language" && IsLanguageCode(value)) s.language = value;
     }
     return s;
 }

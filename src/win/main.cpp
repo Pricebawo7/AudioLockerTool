@@ -85,7 +85,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         config.settingsPath = DataDirectory() + L"\\settings.ini";
         config.runStore = &runStore;
         config.exePath = exe;
-        config.systemGerman = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_GERMAN;
+        wchar_t locale[LOCALE_NAME_MAX_LENGTH] = L"";   // z. B. "de-DE"
+        if (LCIDToLocaleName(MAKELCID(GetUserDefaultUILanguage(), SORT_DEFAULT), locale, ARRAYSIZE(locale), 0) > 2)
+            config.systemLanguage = {static_cast<char>(locale[0]), static_cast<char>(locale[1])};
         config.createAudio = [](HWND host) { return CreateWindowsAudio(host, WM_APP_VOLUME, WM_APP_DEVICES); };
 
         App app(std::move(config));

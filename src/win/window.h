@@ -21,6 +21,7 @@ enum ControlId {
     kIdLimit = 4,
     kIdStartMinimized = 300,
     kIdStartWithWindows = 301,
+    kIdLanguage = 302,
 };
 
 class MainWindow {
@@ -31,6 +32,7 @@ public:
     bool Create();
     void Show();
     void Refresh();   // Anzeige an Einstellungen und Zustand angleichen
+    void ApplyTexts();   // nach einem Sprachwechsel
     bool HandleDialogMessage(MSG& message);
     HWND Handle() const { return window_; }
     HWND Control(int id) const { return GetDlgItem(window_, id); }
@@ -63,7 +65,7 @@ private:
 
     App& app_;
     HWND window_ = nullptr;
-    HWND startMinimized_ = nullptr, startWithWindows_ = nullptr;
+    HWND startMinimized_ = nullptr, startWithWindows_ = nullptr, language_ = nullptr;
     Card cards_[2];
     int dpi_ = 96;
     HFONT fontText_ = nullptr, fontBold_ = nullptr, fontTitle_ = nullptr;

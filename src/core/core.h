@@ -31,6 +31,22 @@ struct IAudioSystem {
     virtual std::unique_ptr<IAudioDevice> Open(const std::wstring& id) = 0;
 };
 
+// ---- Sprache ----
+
+enum class Language { German, English };
+
+struct Strings {
+    const wchar_t *subtitle, *output, *input, *limiterOn, *maximum, *current, *device;
+    const wchar_t *noDevice, *notConnected, *off, *paused, *limiting, *watching, *missingSuffix;
+    const wchar_t *startMinimized, *startWithWindows;
+    const wchar_t *open, *pause, *resume, *exit, *pausedSuffix, *trayHint, *language;
+};
+
+const Strings& TextsFor(Language language);
+
+// "de"/"en" aus den Einstellungen; leer = nach der Windows-Anzeigesprache.
+Language ResolveLanguage(const std::string& setting, bool windowsIsGerman);
+
 // ---- Regel ----
 
 inline constexpr float kTolerance = 0.5f;
@@ -55,6 +71,7 @@ struct Settings {
     bool startMinimized = false;
     bool startWithWindows = false;
     bool closeHintShown = false;
+    std::string language;   // "de", "en" oder leer = wie Windows
     bool operator==(const Settings&) const = default;
 };
 
@@ -159,8 +176,8 @@ struct DeviceList {
 };
 
 // Auswahlliste; ein gespeichertes, fehlendes Gerät erscheint als "nicht verbunden".
-DeviceList BuildDeviceList(const ChannelSettings& settings, const FlowState& state);
+DeviceList BuildDeviceList(const ChannelSettings& settings, const FlowState& state, const Strings& texts);
 
-std::wstring StatusText(const ChannelSettings& settings, const ChannelStatus& status, bool paused);
+std::wstring StatusText(const ChannelSettings& settings, const ChannelStatus& status, bool paused, const Strings& texts);
 
 }  // namespace hushlid

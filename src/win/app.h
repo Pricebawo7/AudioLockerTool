@@ -27,6 +27,7 @@ struct AppConfig {
     // Bekommt das Hilfsfenster, an das die Audio-Ereignisse gehen.
     std::function<std::unique_ptr<IAudioSystem>(HWND)> createAudio;
     bool tray = true;   // Prüfläufe ohne Tray-Symbol
+    bool systemGerman = false;   // Windows-Anzeigesprache ist Deutsch
 };
 
 class App {
@@ -47,6 +48,9 @@ public:
     void SetStartMinimized(bool value);
     bool StartWithWindows() const { return autostart_.IsEnabled(); }
     void SetStartWithWindows(bool value);
+    Language CurrentLanguage() const { return ResolveLanguage(settings_.language, config_.systemGerman); }
+    const Strings& T() const { return TextsFor(CurrentLanguage()); }
+    void SetLanguage(Language language);
     // immediate = sofort anwenden; sonst verzögert (beim Ziehen soll nicht jeder Wert greifen)
     void Changed(bool immediate);
 

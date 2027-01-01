@@ -85,6 +85,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         config.settingsPath = DataDirectory() + L"\\settings.ini";
         config.runStore = &runStore;
         config.exePath = exe;
+        config.systemGerman = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_GERMAN;
         config.createAudio = [](HWND host) { return CreateWindowsAudio(host, WM_APP_VOLUME, WM_APP_DEVICES); };
 
         App app(std::move(config));

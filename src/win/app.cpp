@@ -147,6 +147,13 @@ void App::SetStartWithWindows(bool value) {
     Schedule();
 }
 
+void App::SetLanguage(Language language) {
+    settings_.language = language == Language::German ? "de" : "en";
+    Schedule();
+    UpdateTray(NIM_MODIFY);
+    if (window_) window_->ApplyTexts();
+}
+
 void App::ShowWindow() {
     // Das Fenster gibt es nur, solange es sichtbar ist: im Tray bleibt der Speicher frei.
     if (!window_) {
@@ -186,7 +193,7 @@ void App::UpdateTray(DWORD action) {
     bool paused = service_ && service_->Paused();
     data.hIcon = paused ? iconPaused_ : iconActive_;
     std::wstring tip = kAppName;
-    if (paused) tip += L" (pausiert)";
+    if (paused) tip += T().pausedSuffix;
     lstrcpynW(data.szTip, tip.c_str(), ARRAYSIZE(data.szTip));
     Shell_NotifyIconW(action, &data);
 }
@@ -199,17 +206,16 @@ void App::ShowHint() {
     data.uID = kTrayId;
     data.uFlags = NIF_INFO;
     lstrcpynW(data.szInfoTitle, kAppName, ARRAYSIZE(data.szInfoTitle));
-    lstrcpynW(data.szInfo, L"Läuft im Infobereich weiter. Beenden über Rechtsklick auf das Symbol.",
-              ARRAYSIZE(data.szInfo));
+    lstrcpynW(data.szInfo, T().trayHint, ARRAYSIZE(data.szInfo));
     Shell_NotifyIconW(NIM_MODIFY, &data);
 }
 
 void App::TrayMenu() {
     HMENU menu = CreatePopupMenu();
-    AppendMenuW(menu, MF_STRING, kMenuOpen, L"Öffnen");
-    AppendMenuW(menu, MF_STRING, kMenuPause, service_->Paused() ? L"Limiter aktivieren" : L"Limiter pausieren");
+    AppendMenuW(menu, MF_STRING, kMenuOpen, T().open);
+    AppendMenuW(menu, MF_STRING, kMenuPause, service_->Paused() ? T().resume : T().pause);
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, kMenuExit, L"Beenden");
+    AppendMenuW(menu, MF_STRING, kMenuExit, T().exit);
     SetMenuDefaultItem(menu, kMenuOpen, FALSE);
 
     POINT point;

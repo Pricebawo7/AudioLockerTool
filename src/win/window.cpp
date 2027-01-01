@@ -25,6 +25,7 @@ constexpr COLORREF kLimit = RGB(0xFF, 0x9F, 0x43);
 
 // Maße bei 96 dpi
 constexpr int kWidth = 444, kHeight = 558;
+constexpr const wchar_t* kLanguages[] = {L"Deutsch", L"English"};   // Reihenfolge wie enum Language
 constexpr int kCardX = 20, kCardWidth = 404, kCardHeight = 192, kCardTop = 76, kCardGap = 12, kPadding = 16;
 
 int CardY(int flow) { return kCardTop + flow * (kCardHeight + kCardGap); }
@@ -118,6 +119,7 @@ bool MainWindow::Create() {
     DwmSetWindowAttribute(window_, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof(dark));
 
     CreateControls();
+    ApplyTexts();
 
     // Mittig auf den Bildschirm mit der Maus; auf kleinen Bildschirmen etwas kleiner.
     POINT cursor;
@@ -158,12 +160,12 @@ void MainWindow::CreateControls() {
         Card& card = cards_[flow];
         int base = flow == 0 ? kIdOutput : kIdInput;
         // Die Texte vor den Feldern dienen Screenreadern als deren Beschriftung.
-        card.title = make(L"STATIC", flow == 0 ? L"Ausgabe" : L"Eingabe (Mikrofon)", SS_NOPREFIX, 0);
-        card.enabled = make(L"BUTTON", L"Limiter an", BS_AUTOCHECKBOX | WS_TABSTOP, base + kIdEnabled);
+        card.title = make(L"STATIC", L"", SS_NOPREFIX, 0);
+        card.enabled = make(L"BUTTON", L"", BS_AUTOCHECKBOX | WS_TABSTOP, base + kIdEnabled);
         card.device = make(L"COMBOBOX", L"", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP,
                            base + kIdDevice);
-        card.maximum = make(L"STATIC", L"Maximum", SS_NOPREFIX, 0);
-        card.slider = make(TRACKBAR_CLASSW, L"Maximum", TBS_HORZ | TBS_NOTICKS | TBS_DOWNISLEFT | TBS_FIXEDLENGTH | WS_TABSTOP,
+        card.maximum = make(L"STATIC", L"", SS_NOPREFIX, 0);
+        card.slider = make(TRACKBAR_CLASSW, L"", TBS_HORZ | TBS_NOTICKS | TBS_DOWNISLEFT | TBS_FIXEDLENGTH | WS_TABSTOP,
                            base + kIdSlider);
         card.limit = make(L"EDIT", L"", ES_RIGHT | ES_NUMBER | WS_TABSTOP, base + kIdLimit);
 
@@ -174,8 +176,30 @@ void MainWindow::CreateControls() {
         SendMessageW(card.limit, EM_SETLIMITTEXT, 3, 0);
     }
 
-    startMinimized_ = make(L"BUTTON", L"Minimiert im Tray starten", BS_AUTOCHECKBOX | WS_TABSTOP, kIdStartMinimized);
-    startWithWindows_ = make(L"BUTTON", L"Mit Windows starten", BS_AUTOCHECKBOX | WS_TABSTOP, kIdStartWithWindows);
+    startMinimized_ = make(L"BUTTON", L"", BS_AUTOCHECKBOX | WS_TABSTOP, kIdStartMinimized);
+    startWithWindows_ = make(L"BUTTON", L"", BS_AUTOCHECKBOX | WS_TABSTOP, kIdStartWithWindows);
+
+    language_ = make(L"COMBOBOX", L"", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_TABSTOP, kIdLanguage);
+    SetWindowTheme(language_, L"DarkMode_CFD", L"Combobox");
+    for (const wchar_t* name : kLanguages) SendMessageW(language_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
+}
+
+void MainWindow::ApplyTexts() {
+    const Strings& t = app_.T();
+    for (int flow = 0; flow < 2; flow++) {
+        Card& card = cards_[flow];
+        SetWindowTextW(card.title, flow == 0 ? t.output : t.input);
+        SetWindowTextW(card.enabled, t.limiterOn);
+        SetWindowTextW(card.maximum, t.maximum);
+        SetWindowTextW(card.slider, t.maximum);
+    }
+    SetWindowTextW(startMinimized_, t.startMinimized);
+    SetWindowTextW(startWithWindows_, t.startWithWindows);
+    SendMessageW(language_, CB_SETCURSEL, static_cast<WPARAM>(app_.CurrentLanguage()), 0);
+    Refresh();
+    InvalidateRect(window_, nullptr, TRUE);
+    for (HWND child = GetWindow(window_, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
+        InvalidateRect(child, nullptr, TRUE);
 }
 
 void MainWindow::CreateFonts() {
@@ -210,6 +234,10 @@ void MainWindow::Layout() {
         place(card.limit, x + width - 68, y + 79, 46, 20, fontText_);
     }
 
+    SendMessageW(language_, CB_SETITEMHEIGHT, static_cast<WPARAM>(-1), S(20));
+    SendMessageW(language_, CB_SETITEMHEIGHT, 0, S(24));
+    place(language_, kCardX + kCardWidth - 96, 25, 96, 120, fontText_);
+
     int y = CardY(1) + kCardHeight + 14;
     place(startMinimized_, kCardX, y, 250, 24, fontText_);
     place(startWithWindows_, kCardX, y + 28, 250, 24, fontText_);
@@ -238,7 +266,7 @@ void MainWindow::Refresh() {
 
         Button_SetCheck(card.enabled, settings.enabled ? BST_CHECKED : BST_UNCHECKED);
 
-        DeviceList list = BuildDeviceList(settings, state);
+        DeviceList list = BuildDeviceList(settings, state, app_.T());
         if (list.items != card.shown) {
             card.shown = list.items;
             SendMessageW(card.device, CB_RESETCONTENT, 0, 0);
@@ -261,9 +289,9 @@ void MainWindow::Refresh() {
         // Nur neu zeichnen, wenn sich etwas Sichtbares geändert hat.
         const ChannelStatus& status = state.status;
         std::wstring volumeText = status.connected
-                                      ? L"Aktuell: " + std::to_wstring(std::lround(status.volume)) + L" %"
-                                      : L"Aktuell: –";
-        std::wstring statusText = StatusText(settings, status, paused);
+                                      ? app_.T().current + std::to_wstring(std::lround(status.volume)) + L" %"
+                                      : app_.T().current + std::wstring(L"–");
+        std::wstring statusText = StatusText(settings, status, paused, app_.T());
         if (card.volume != status.volume || card.limiting != status.limiting || card.marker != settings.limit
             || card.volumeText != volumeText || card.statusText != statusText) {
             card.volume = status.volume;
@@ -309,6 +337,12 @@ void MainWindow::OnCommand(int id, int code) {
     if (id == IDOK) {   // Eingabetaste im Zahlenfeld
         for (int flow = 0; flow < 2; flow++)
             if (GetFocus() == cards_[flow].limit) ApplyLimitText(flow);
+        return;
+    }
+
+    if (id == kIdLanguage) {
+        if (code == CBN_SELCHANGE)
+            app_.SetLanguage(static_cast<Language>(SendMessageW(language_, CB_GETCURSEL, 0, 0)));
         return;
     }
 
@@ -462,7 +496,7 @@ void MainWindow::Paint(HDC target) {
     Fill(dc, client, kPage);
     DrawIconEx(dc, S(20), S(20), icon_, S(36), S(36), 0, nullptr, DI_NORMAL);
     Text(dc, kAppName, R(68, 14, 300, 30), fontTitle_, kText, DT_LEFT | DT_VCENTER);
-    Text(dc, L"Deckel auf die Lautstärke", R(68, 42, 300, 20), fontText_, kMuted, DT_LEFT | DT_VCENTER);
+    Text(dc, app_.T().subtitle, R(68, 42, 230, 20), fontText_, kMuted, DT_LEFT | DT_VCENTER);
     PaintCard(dc, 0);
     PaintCard(dc, 1);
 
@@ -529,7 +563,13 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         auto* item = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
         bool selected = (item->itemState & ODS_SELECTED) && !(item->itemState & ODS_COMBOBOXEDIT);
         Fill(item->hDC, item->rcItem, selected ? kTrack : kField);
-        if (item->itemID != static_cast<UINT>(-1)) {
+        if (item->CtlID == kIdLanguage) {
+            if (item->itemID < ARRAYSIZE(kLanguages)) {
+                RECT rect = item->rcItem;
+                rect.left += S(6);
+                Text(item->hDC, kLanguages[item->itemID], rect, fontText_, kText, DT_LEFT | DT_VCENTER);
+            }
+        } else if (item->itemID != static_cast<UINT>(-1)) {
             Card& card = cards_[item->CtlID / 100 == 1 ? 0 : 1];
             if (item->itemID < card.shown.size()) {
                 RECT rect = item->rcItem;

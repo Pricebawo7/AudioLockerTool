@@ -130,6 +130,7 @@ void Watching() {
 }
 
 void Display() {
+    const Strings& de = TextsFor(Language::German);
     FlowState state;
     state.devices = {{L"a", L"Box"}, {L"b", L"Andere"}};
     state.defaultId = L"b";
@@ -139,20 +140,26 @@ void Display() {
     CHECK(settings.deviceId == L"b" && settings.deviceName == L"Andere" && !settings.enabled);
     CHECK(!PreselectDefault(settings, state));
 
-    CHECK(BuildDeviceList(settings, state).selected == 1);
-    DeviceList missing = BuildDeviceList(Watch(L"weg", L"Headset", 30), state);
+    CHECK(BuildDeviceList(settings, state, de).selected == 1);
+    DeviceList missing = BuildDeviceList(Watch(L"weg", L"Headset", 30), state, de);
     CHECK(missing.items.size() == 3 && missing.selected == 2);
     CHECK(missing.items[2].name == L"Headset (nicht verbunden)");
 
-    CHECK(StatusText(ChannelSettings{}, ChannelStatus{}, false) == L"Kein Gerät");
-    CHECK(StatusText(settings, ChannelStatus{}, false) == L"Nicht verbunden");
+    CHECK(StatusText(ChannelSettings{}, ChannelStatus{}, false, de) == L"Kein Gerät");
+    CHECK(StatusText(settings, ChannelStatus{}, false, de) == L"Nicht verbunden");
     ChannelStatus connected{true, L"b", 40, false};
-    CHECK(StatusText(settings, connected, false) == L"Aus");
+    CHECK(StatusText(settings, connected, false, de) == L"Aus");
     settings.enabled = true;
-    CHECK(StatusText(settings, connected, true) == L"Pausiert");
-    CHECK(StatusText(settings, connected, false) == L"Überwacht");
+    CHECK(StatusText(settings, connected, true, de) == L"Pausiert");
+    CHECK(StatusText(settings, connected, false, de) == L"Überwacht");
     connected.limiting = true;
-    CHECK(StatusText(settings, connected, false) == L"Limit greift");
+    CHECK(StatusText(settings, connected, false, de) == L"Limit greift");
+    CHECK(StatusText(settings, connected, false, TextsFor(Language::English)) == L"Limiting");
+
+    CHECK(ResolveLanguage("", true) == Language::German);
+    CHECK(ResolveLanguage("", false) == Language::English);
+    CHECK(ResolveLanguage("en", true) == Language::English);
+    CHECK(ResolveLanguage("de", false) == Language::German);
 }
 
 void SettingsText() {
@@ -160,6 +167,7 @@ void SettingsText() {
     settings.output = {true, L"{0.0.0}.{abc}", L"Lautsprecher (Gerät = 2) 🎧", 35};
     settings.input.limit = 80;
     settings.startMinimized = settings.startWithWindows = settings.closeHintShown = true;
+    settings.language = "en";
     CHECK(Parse(Serialize(settings)) == settings);
 
     CHECK(Parse("") == Settings{});
@@ -170,6 +178,7 @@ void SettingsText() {
     CHECK(cleaned.output.limit == 100);
     CHECK(cleaned.input.limit == 0);
     CHECK(Parse("output.limit=abc\n").output.limit == 50);
+    CHECK(Parse("language=fr\n").language.empty());
 }
 
 void AutostartEntry() {

@@ -21,6 +21,32 @@ bool Enforce(IAudioDevice& device, int limit, bool& written) {
     return true;
 }
 
+// ---- Sprache ----
+
+const Strings& TextsFor(Language language) {
+    static const Strings german = {
+        L"Deckel auf die Lautstärke", L"Ausgabe", L"Eingabe (Mikrofon)", L"Limiter an", L"Maximum", L"Aktuell: ", L"Gerät",
+        L"Kein Gerät", L"Nicht verbunden", L"Aus", L"Pausiert", L"Limit greift", L"Überwacht", L" (nicht verbunden)",
+        L"Minimiert im Tray starten", L"Mit Windows starten",
+        L"Öffnen", L"Limiter pausieren", L"Limiter aktivieren", L"Beenden", L" (pausiert)",
+        L"Läuft im Infobereich weiter. Beenden über Rechtsklick auf das Symbol.", L"Sprache",
+    };
+    static const Strings english = {
+        L"Put a lid on your volume", L"Output", L"Input (microphone)", L"Limiter on", L"Maximum", L"Current: ", L"Device",
+        L"No device", L"Not connected", L"Off", L"Paused", L"Limiting", L"Watching", L" (not connected)",
+        L"Start minimized to tray", L"Start with Windows",
+        L"Open", L"Pause limiter", L"Resume limiter", L"Quit", L" (paused)",
+        L"Still running in the tray. Right-click the icon to quit.", L"Language",
+    };
+    return language == Language::German ? german : english;
+}
+
+Language ResolveLanguage(const std::string& setting, bool windowsIsGerman) {
+    if (setting == "de") return Language::German;
+    if (setting == "en") return Language::English;
+    return windowsIsGerman ? Language::German : Language::English;
+}
+
 // ---- UTF-8 ----
 
 std::string ToUtf8(const std::wstring& text) {
@@ -110,6 +136,7 @@ std::string Serialize(const Settings& s) {
     Write(out, "startMinimized", s.startMinimized ? "1" : "0");
     Write(out, "startWithWindows", s.startWithWindows ? "1" : "0");
     Write(out, "closeHintShown", s.closeHintShown ? "1" : "0");
+    Write(out, "language", s.language);
     return out;
 }
 
@@ -132,6 +159,7 @@ Settings Parse(const std::string& text) {
         else if (key == "startMinimized") s.startMinimized = value == "1";
         else if (key == "startWithWindows") s.startWithWindows = value == "1";
         else if (key == "closeHintShown") s.closeHintShown = value == "1";
+        else if (key == "language" && (value == "de" || value == "en")) s.language = value;
     }
     return s;
 }
@@ -246,7 +274,7 @@ bool PreselectDefault(ChannelSettings& settings, const FlowState& state) {
     return false;
 }
 
-DeviceList BuildDeviceList(const ChannelSettings& settings, const FlowState& state) {
+DeviceList BuildDeviceList(const ChannelSettings& settings, const FlowState& state, const Strings& texts) {
     DeviceList list;
     list.items = state.devices;
 
@@ -259,17 +287,17 @@ DeviceList BuildDeviceList(const ChannelSettings& settings, const FlowState& sta
     list.selected = indexOf(settings.deviceId);
     if (list.selected < 0) list.selected = indexOf(state.status.deviceId);
     if (list.selected < 0 && !settings.deviceId.empty()) {
-        list.items.push_back({settings.deviceId, settings.deviceName + L" (nicht verbunden)"});
+        list.items.push_back({settings.deviceId, settings.deviceName + texts.missingSuffix});
         list.selected = static_cast<int>(list.items.size()) - 1;
     }
     return list;
 }
 
-std::wstring StatusText(const ChannelSettings& settings, const ChannelStatus& status, bool paused) {
-    if (!status.connected) return settings.deviceId.empty() ? L"Kein Gerät" : L"Nicht verbunden";
-    if (!settings.enabled) return L"Aus";
-    if (paused) return L"Pausiert";
-    return status.limiting ? L"Limit greift" : L"Überwacht";
+std::wstring StatusText(const ChannelSettings& settings, const ChannelStatus& status, bool paused, const Strings& texts) {
+    if (!status.connected) return settings.deviceId.empty() ? texts.noDevice : texts.notConnected;
+    if (!settings.enabled) return texts.off;
+    if (paused) return texts.paused;
+    return status.limiting ? texts.limiting : texts.watching;
 }
 
 }  // namespace hushlid

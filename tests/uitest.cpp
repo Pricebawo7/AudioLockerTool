@@ -1,5 +1,5 @@
 // Fenster-Test mit Attrappen: das Fenster liegt außerhalb des Bildschirms und nimmt keinen Fokus.
-// Aufruf: uitest.exe [bild.png]
+// Aufruf: uitest.exe [bild.png [en]]
 #include <windows.h>
 #include <commctrl.h>
 #include <gdiplus.h>
@@ -84,6 +84,14 @@ int wmain(int argc, wchar_t** argv) {
     CreateDirectoryW(directory.c_str(), nullptr);
     directory += L"\\" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());
 
+    // Sprache festlegen, damit der Lauf nicht von der Windows-Sprache abhängt.
+    bool english = argc > 2 && std::wstring(argv[2]) == L"en";
+    CreateDirectoryW(directory.c_str(), nullptr);
+    HANDLE preset = CreateFileW((directory + L"\\settings.ini").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, 0, nullptr);
+    DWORD written = 0;
+    WriteFile(preset, english ? "language=en\n" : "language=de\n", 12, &written, nullptr);
+    CloseHandle(preset);
+
     FakeRunStore runStore;
     FakeSystem* system = nullptr;
     AppConfig config;
@@ -95,8 +103,8 @@ int wmain(int argc, wchar_t** argv) {
     FakeState *box = nullptr, *mic = nullptr;
     config.createAudio = [&](HWND) {
         auto fake = std::make_unique<FakeSystem>();
-        box = &fake->Plug(Flow::Output, L"a", L"Lautsprecher (Beispielgerät)", 72);
-        mic = &fake->Plug(Flow::Input, L"m", L"Mikrofon (USB-Headset)", 35);
+        box = &fake->Plug(Flow::Output, L"a", english ? L"Speakers (example device)" : L"Lautsprecher (Beispielgerät)", 72);
+        mic = &fake->Plug(Flow::Input, L"m", english ? L"Microphone (USB headset)" : L"Mikrofon (USB-Headset)", 35);
         system = fake.get();
         return fake;
     };
@@ -159,8 +167,24 @@ int wmain(int argc, wchar_t** argv) {
             box->volume = 95;
             app.Tick();   // Anzeige "Limit greift"
             Pump(100);
+            SetFocus(nullptr);   // kein Fokusrahmen vom letzten Testklick im Bild
+            Pump(50);
             CHECK(SavePng(app.Window()->Handle(), argv[1]));
         }
+
+        // Sprache im Fenster umstellen: Texte und gespeicherte Wahl wechseln.
+        auto select = [&](int index) {
+            SendMessageW(control(kIdLanguage), CB_SETCURSEL, index, 0);
+            SendMessageW(app.Window()->Handle(), WM_COMMAND, MAKEWPARAM(kIdLanguage, CBN_SELCHANGE),
+                         reinterpret_cast<LPARAM>(control(kIdLanguage)));
+        };
+        select(1);
+        CHECK(TextOf(control(kIdStartWithWindows)) == L"Start with Windows");
+        select(0);
+        CHECK(TextOf(control(kIdStartWithWindows)) == L"Mit Windows starten");
+        select(1);
+        Pump(600);
+        CHECK(Parse(ReadAll(directory + L"\\settings.ini")).language == "en");
 
         // Schließen legt ins Tray und gibt das Fenster frei; erneutes Öffnen geht.
         SendMessageW(app.Window()->Handle(), WM_CLOSE, 0, 0);

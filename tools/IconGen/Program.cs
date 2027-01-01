@@ -78,7 +78,7 @@ static void DrawBanner(DrawingContext dc)
     dc.Pop();
 
     dc.DrawText(Text("Hushlid", 100, FontWeights.Bold, Rgb(0xF2, 0xF4, 0xF8)), new Point(264, 80));
-    dc.DrawText(Text("Deckel auf die Lautstärke", 34, FontWeights.Normal, Rgb(0x9A, 0xA3, 0xB2)), new Point(270, 206));
+    dc.DrawText(Text("Put a lid on your volume", 34, FontWeights.Normal, Rgb(0x9A, 0xA3, 0xB2)), new Point(270, 206));
 }
 
 static FormattedText Text(string text, double size, FontWeight weight, Brush brush) => new(

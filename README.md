@@ -11,7 +11,7 @@ it back down right away. Lower values are left alone.
 **Tiny:** a single portable exe of about 0.6 MB, no installation, no runtime. In the tray it uses about 2 MB
 of private memory (13 MB working set). Written in C++ on the plain Windows API.
 
-The user interface is currently **German only**.
+The user interface is available in **English and German**. It follows your Windows display language; you can switch at the top right of the window.
 
 <img src="docs/screenshot.png" alt="Hushlid window with volume limits for output and microphone" width="380">
 
@@ -30,6 +30,7 @@ The user interface is currently **German only**.
 - Start minimized and start with Windows (no admin rights)
 - Survives unplugging and replugging USB headsets
 - Dark user interface
+- English and German
 
 ## Download
 
@@ -43,7 +44,7 @@ The file is not signed, so Windows SmartScreen may warn on first start.
 
 Closing or minimizing the window keeps Hushlid running in the tray. Quit by right-clicking the tray icon.
 
-**Uninstall:** untick „Mit Windows starten“, quit Hushlid, then delete the exe and, if you like, the settings
+**Uninstall:** untick "Start with Windows", quit Hushlid, then delete the exe and, if you like, the settings
 folder `%AppData%\Hushlid`.
 
 ## Limitations
@@ -99,6 +100,7 @@ privaten Arbeitsspeicher (13 MB Arbeitssatz).
 - „Minimiert im Tray starten“ und „Mit Windows starten“ (ohne Admin-Rechte)
 - Übersteht das Ab- und Anstecken von USB-Headsets
 - Dunkle Oberfläche
+- Deutsch und Englisch: richtet sich nach Windows, oben rechts umstellbar
 
 ### Download
 

@@ -1,0 +1,166 @@
+// Reine Logik ohne Windows: Limiter, Einstellungen, Autostart, Anzeigezustand.
+#pragma once
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace hushlid {
+
+inline constexpr const wchar_t* kAppName = L"Hushlid";
+
+enum class Flow { Output = 0, Input = 1 };
+
+struct DeviceInfo {
+    std::wstring id, name;
+    bool operator==(const DeviceInfo&) const = default;
+};
+
+// Ein geöffnetes Gerät. Die Methoden melden false, wenn es inzwischen weg ist.
+struct IAudioDevice {
+    virtual ~IAudioDevice() = default;
+    virtual const std::wstring& Id() const = 0;
+    virtual bool GetVolume(float& percent) = 0;   // Windows-Regler, 0-100
+    virtual bool SetVolume(float percent) = 0;
+};
+
+struct IAudioSystem {
+    virtual ~IAudioSystem() = default;
+    virtual std::vector<DeviceInfo> List(Flow flow) = 0;
+    virtual std::wstring DefaultId(Flow flow) = 0;   // leer, wenn es keines gibt
+    virtual std::unique_ptr<IAudioDevice> Open(const std::wstring& id) = 0;
+};
+
+// ---- Regel ----
+
+inline constexpr float kTolerance = 0.5f;
+
+inline bool IsAbove(float volume, int limit) { return volume > limit + kTolerance; }
+
+// Regelt nur herunter, nie hinauf. written = true, wenn eingegriffen wurde.
+// Rückgabe false, wenn das Gerät nicht mehr antwortet.
+bool Enforce(IAudioDevice& device, int limit, bool& written);
+
+// ---- Einstellungen ----
+
+struct ChannelSettings {
+    bool enabled = false;
+    std::wstring deviceId, deviceName;   // leer = noch nichts gewählt
+    int limit = 50;
+    bool operator==(const ChannelSettings&) const = default;
+};
+
+struct Settings {
+    ChannelSettings output, input;
+    bool startMinimized = false;
+    bool startWithWindows = false;
+    bool closeHintShown = false;
+    bool operator==(const Settings&) const = default;
+};
+
+// Textformat "schluessel=wert" je Zeile (UTF-8). Unbekanntes und Kaputtes wird übergangen.
+std::string Serialize(const Settings& settings);
+Settings Parse(const std::string& text);
+
+std::string ToUtf8(const std::wstring& text);
+std::wstring FromUtf8(const std::string& text);
+
+// ---- Autostart ----
+
+struct IRunStore {
+    virtual ~IRunStore() = default;
+    virtual bool Get(const std::wstring& name, std::wstring& value) = 0;
+    virtual void Set(const std::wstring& name, const std::wstring& value) = 0;
+    virtual void Remove(const std::wstring& name) = 0;
+};
+
+class Autostart {
+public:
+    Autostart(IRunStore& store, std::wstring exePath) : store_(store), exe_(std::move(exePath)) {}
+    std::wstring Command() const { return L"\"" + exe_ + L"\" --minimized"; }
+    bool IsEnabled() const;
+    void SetEnabled(bool enabled);
+    void Repair();   // exe verschoben: vorhandenen Eintrag korrigieren, nie neu anlegen
+
+private:
+    IRunStore& store_;
+    std::wstring exe_;
+};
+
+// ---- Überwachung ----
+
+struct ChannelStatus {
+    bool connected = false;
+    std::wstring deviceId;
+    float volume = 0;
+    bool limiting = false;
+    bool operator==(const ChannelStatus&) const = default;
+};
+
+struct FlowState {
+    std::vector<DeviceInfo> devices;
+    std::wstring defaultId;
+    ChannelStatus status;
+    bool operator==(const FlowState&) const = default;
+};
+
+struct Snapshot {
+    FlowState output, input;
+    bool operator==(const Snapshot&) const = default;
+    const FlowState& Of(Flow flow) const { return flow == Flow::Output ? output : input; }
+};
+
+// Überwacht je ein Ausgabe- und Eingabegerät. Läuft komplett auf einem Thread.
+class LimiterService {
+public:
+    static constexpr long long kHitDisplayMs = 1500;
+
+    LimiterService(IAudioSystem& system, std::function<long long()> clock) : system_(system), clock_(std::move(clock)) {}
+
+    void Configure(Flow flow, const ChannelSettings& settings) { channels_[static_cast<int>(flow)].pending = settings; }
+    void SetPaused(bool paused) { paused_ = paused; }
+    bool Paused() const { return paused_; }
+    void MarkDevicesDirty() { dirty_ = true; }
+
+    // Regelt und liefert true, wenn sich der Zustand geändert hat.
+    bool Tick();
+    const Snapshot& Latest() const { return latest_; }
+
+private:
+    struct Channel {
+        ChannelSettings pending, applied;
+        std::unique_ptr<IAudioDevice> device;
+        long long lastHit = -1;
+        float volume = 0;
+        std::vector<DeviceInfo> devices;
+        std::wstring defaultId;
+    };
+
+    void Relist();
+    FlowState Update(Channel& channel);
+
+    IAudioSystem& system_;
+    std::function<long long()> clock_;
+    Channel channels_[2];
+    Snapshot latest_;
+    bool hasLatest_ = false;
+    bool dirty_ = true;
+    bool paused_ = false;
+};
+
+// ---- Anzeige ----
+
+// Beim ersten Start das Windows-Standardgerät vorwählen (Limiter bleibt aus). True, wenn geändert.
+bool PreselectDefault(ChannelSettings& settings, const FlowState& state);
+
+struct DeviceList {
+    std::vector<DeviceInfo> items;
+    int selected = -1;
+};
+
+// Auswahlliste; ein gespeichertes, fehlendes Gerät erscheint als "nicht verbunden".
+DeviceList BuildDeviceList(const ChannelSettings& settings, const FlowState& state);
+
+std::wstring StatusText(const ChannelSettings& settings, const ChannelStatus& status, bool paused);
+
+}  // namespace hushlid

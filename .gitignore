@@ -1,0 +1,13 @@
+bin/
+obj/
+build/
+publish/
+TestResults/
+.vs/
+*.user
+*.suo
+*.log
+
+# nur lokal: Notizen mit lokalen Pfaden
+documentation/
+\#trash/

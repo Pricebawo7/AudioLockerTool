@@ -31,10 +31,13 @@ The user interface is currently **German only**.
 - Survives unplugging and replugging USB headsets
 - Dark user interface
 
+## Download
+
+**[Download Hushlid.exe](https://github.com/Pricebawo7/AudioLockerTool/releases/latest)**
+
 ## Usage
 
 Put `Hushlid.exe` into a permanent folder and start it. Requires Windows 10 or 11 (64 bit).
-There is no download yet: build the exe yourself, see below.
 
 The file is not signed, so Windows SmartScreen may warn on first start.
 
@@ -97,10 +100,13 @@ privaten Arbeitsspeicher (13 MB Arbeitssatz).
 - Übersteht das Ab- und Anstecken von USB-Headsets
 - Dunkle Oberfläche
 
+### Download
+
+**[Hushlid.exe herunterladen](https://github.com/Pricebawo7/AudioLockerTool/releases/latest)**
+
 ### Benutzen
 
 `Hushlid.exe` in einen festen Ordner legen und starten. Voraussetzung ist Windows 10 oder 11 (64 Bit).
-Einen Download gibt es noch nicht: Die exe baust du selbst, siehe [Build](#build).
 
 Die Datei ist nicht signiert. Windows SmartScreen kann deshalb beim ersten Start warnen.
 
@@ -119,4 +125,4 @@ Schließen oder Minimieren legt das Fenster in den Infobereich. Beenden geht üb
 
 ## License / Lizenz
 
-[MIT](LICENSE).
+[MIT](LICENSE). Compiler runtime in the exe: [third-party notices](THIRD-PARTY-NOTICES.txt).

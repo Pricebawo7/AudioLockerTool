@@ -24,10 +24,12 @@ constexpr COLORREF kAccent = RGB(0x2E, 0xC4, 0xB6);
 constexpr COLORREF kLimit = RGB(0xFF, 0x9F, 0x43);
 
 // Maße bei 96 dpi
-constexpr int kWidth = 444, kHeight = 558;
+constexpr int kWidth = 444, kHeight = 656;
 constexpr int kCardX = 20, kCardWidth = 404, kCardHeight = 192, kCardTop = 76, kCardGap = 12, kPadding = 16;
+constexpr int kPeakHeight = 98;   // Zusatz "Spitzen dämpfen" in der Ausgabe-Karte
 
-int CardY(int flow) { return kCardTop + flow * (kCardHeight + kCardGap); }
+int CardHeight(int flow) { return flow == 0 ? kCardHeight + kPeakHeight : kCardHeight; }
+int CardY(int flow) { return kCardTop + flow * (CardHeight(0) + kCardGap); }
 
 Gdiplus::Color Color(COLORREF c) { return Gdiplus::Color(255, GetRValue(c), GetGValue(c), GetBValue(c)); }
 
@@ -179,6 +181,17 @@ void MainWindow::CreateControls() {
         SendMessageW(card.slider, TBM_SETPAGESIZE, 0, 5);
         SetWindowSubclass(card.slider, SliderProc, 1, 0);
         SendMessageW(card.limit, EM_SETLIMITTEXT, 3, 0);
+
+        if (flow != 0) continue;
+        peaks_.enabled = make(L"BUTTON", L"", BS_AUTOCHECKBOX | WS_TABSTOP, base + kIdPeak);
+        peaks_.label = make(L"STATIC", L"", SS_NOPREFIX, 0);
+        peaks_.slider = make(TRACKBAR_CLASSW, L"", TBS_HORZ | TBS_NOTICKS | TBS_DOWNISLEFT | TBS_FIXEDLENGTH | WS_TABSTOP,
+                             base + kIdPeakSlider);
+        peaks_.limit = make(L"EDIT", L"", ES_RIGHT | ES_NUMBER | WS_TABSTOP, base + kIdPeakLimit);
+        SendMessageW(peaks_.slider, TBM_SETRANGE, FALSE, MAKELPARAM(0, 100));
+        SendMessageW(peaks_.slider, TBM_SETPAGESIZE, 0, 5);
+        SetWindowSubclass(peaks_.slider, SliderProc, 1, 0);
+        SendMessageW(peaks_.limit, EM_SETLIMITTEXT, 3, 0);
     }
 
     startMinimized_ = make(L"BUTTON", L"", BS_AUTOCHECKBOX | WS_TABSTOP, kIdStartMinimized);
@@ -199,6 +212,9 @@ void MainWindow::ApplyTexts() {
         SetWindowTextW(card.maximum, t.maximum);
         SetWindowTextW(card.slider, t.maximum);
     }
+    SetWindowTextW(peaks_.enabled, t.peakOn);
+    SetWindowTextW(peaks_.label, t.peakFrom);
+    SetWindowTextW(peaks_.slider, t.peakFrom);
     SetWindowTextW(startMinimized_, t.startMinimized);
     SetWindowTextW(startWithWindows_, t.startWithWindows);
     SendMessageW(language_, CB_SETCURSEL, static_cast<WPARAM>(app_.CurrentLanguage()), 0);
@@ -242,10 +258,17 @@ void MainWindow::Layout() {
         SendMessageW(card.device, CB_SETITEMHEIGHT, 0, S(26));
         place(card.device, x, y + 34, width, 260, fontText_);
         int label = std::max(66, TextWidth(t.maximum, fontText_) + 4);
+        if (flow == 0) label = std::max(label, TextWidth(t.peakFrom, fontText_) + 4);
         place(card.maximum, x, y + 79, label, 20, fontText_);
         place(card.slider, x + label + 4, y + 74, width - label - 4 - 76, 30, fontText_);
         SendMessageW(card.slider, TBM_SETTHUMBLENGTH, S(22), 0);
         place(card.limit, x + width - 68, y + 79, 46, 20, fontText_);
+        if (flow != 0) continue;
+        place(peaks_.enabled, x, y + 180, width, 24, fontText_);
+        place(peaks_.label, x, y + 215, label, 20, fontText_);
+        place(peaks_.slider, x + label + 4, y + 210, width - label - 4 - 76, 30, fontText_);
+        SendMessageW(peaks_.slider, TBM_SETTHUMBLENGTH, S(22), 0);
+        place(peaks_.limit, x + width - 68, y + 215, 46, 20, fontText_);
     }
 
     SendMessageW(language_, CB_SETITEMHEIGHT, static_cast<WPARAM>(-1), S(20));
@@ -281,6 +304,30 @@ RECT MainWindow::CardInfoRect(int flow) const {
     return R(kCardX + kPadding, CardY(flow) + 124, kCardWidth - 2 * kPadding, 60);
 }
 
+RECT MainWindow::LevelRect() const { return R(kCardX + kPadding, CardY(0) + 258, kCardWidth - 2 * kPadding, 24); }
+
+// Höchstens 25 Mal je Sekunde neu zeichnen; der Pegel fällt weich ab, damit man ihn lesen kann.
+void MainWindow::SetLevel(float level) {
+    ULONGLONG now = GetTickCount64();
+    if (now - peaks_.drawn < 40) return;
+    float shown = std::max(level, peaks_.level - 4);
+    if (std::fabs(shown - peaks_.level) < 0.5f) return;
+    peaks_.level = shown;
+    peaks_.drawn = now;
+    RECT rect = LevelRect();
+    InvalidateRect(window_, &rect, FALSE);
+}
+
+void MainWindow::SyncSlider(HWND slider, HWND edit, int value) {
+    if (static_cast<int>(SendMessageW(slider, TBM_GETPOS, 0, 0)) != value)
+        SendMessageW(slider, TBM_SETPOS, TRUE, value);
+    // Während im Feld getippt wird, nicht dazwischenschreiben.
+    if (GetFocus() == edit) return;
+    BOOL ok = FALSE;
+    UINT shown = GetDlgItemInt(window_, GetDlgCtrlID(edit), &ok, FALSE);
+    if (!ok || shown != static_cast<UINT>(value)) SetWindowTextW(edit, std::to_wstring(value).c_str());
+}
+
 void MainWindow::Refresh() {
     bool paused = app_.Paused();
     for (int flow = 0; flow < 2; flow++) {
@@ -300,15 +347,7 @@ void MainWindow::Refresh() {
         if (static_cast<int>(SendMessageW(card.device, CB_GETCURSEL, 0, 0)) != list.selected)
             SendMessageW(card.device, CB_SETCURSEL, list.selected, 0);
 
-        if (static_cast<int>(SendMessageW(card.slider, TBM_GETPOS, 0, 0)) != settings.limit)
-            SendMessageW(card.slider, TBM_SETPOS, TRUE, settings.limit);
-        // Während im Feld getippt wird, nicht dazwischenschreiben.
-        if (GetFocus() != card.limit) {
-            BOOL ok = FALSE;
-            UINT shown = GetDlgItemInt(window_, GetDlgCtrlID(card.limit), &ok, FALSE);
-            if (!ok || shown != static_cast<UINT>(settings.limit))
-                SetWindowTextW(card.limit, std::to_wstring(settings.limit).c_str());
-        }
+        SyncSlider(card.slider, card.limit, settings.limit);
 
         // Nur neu zeichnen, wenn sich etwas Sichtbares geändert hat.
         const ChannelStatus& status = state.status;
@@ -327,6 +366,16 @@ void MainWindow::Refresh() {
             InvalidateRect(window_, &rect, FALSE);
         }
     }
+    const ChannelSettings& out = app_.Channel(Flow::Output);
+    Button_SetCheck(peaks_.enabled, out.peakEnabled ? BST_CHECKED : BST_UNCHECKED);
+    SyncSlider(peaks_.slider, peaks_.limit, out.peakLimit);
+    bool metering = out.peakEnabled && !paused && app_.State(Flow::Output).status.connected;
+    if (peaks_.marker != out.peakLimit || (!metering && peaks_.level > 0)) {
+        peaks_.marker = out.peakLimit;
+        if (!metering) peaks_.level = 0;
+        RECT rect = LevelRect();
+        InvalidateRect(window_, &rect, FALSE);
+    }
     Button_SetCheck(startMinimized_, app_.StartMinimized() ? BST_CHECKED : BST_UNCHECKED);
     Button_SetCheck(startWithWindows_, app_.StartWithWindows() ? BST_CHECKED : BST_UNCHECKED);
 }
@@ -335,17 +384,22 @@ bool MainWindow::HandleDialogMessage(MSG& message) {
     return window_ && IsDialogMessageW(window_, &message);
 }
 
-void MainWindow::ApplyLimitText(int flow) {
-    Card& card = cards_[flow];
-    ChannelSettings& settings = app_.Channel(static_cast<Flow>(flow));
+void MainWindow::ApplyLimitText(HWND edit, int& value) {
     BOOL ok = FALSE;
-    UINT number = GetDlgItemInt(window_, GetDlgCtrlID(card.limit), &ok, FALSE);
-    int limit = ok ? static_cast<int>(std::min(number, 100u)) : settings.limit;
-    SetWindowTextW(card.limit, std::to_wstring(limit).c_str());
-    if (limit != settings.limit) {
-        settings.limit = limit;
+    UINT number = GetDlgItemInt(window_, GetDlgCtrlID(edit), &ok, FALSE);
+    int result = ok ? static_cast<int>(std::min(number, 100u)) : value;
+    SetWindowTextW(edit, std::to_wstring(result).c_str());
+    if (result != value) {
+        value = result;
         app_.Changed(false);
     }
+}
+
+// Eine gerade getippte Zahl übernehmen.
+void MainWindow::ApplyTypedNumbers(HWND focus) {
+    for (int flow = 0; flow < 2; flow++)
+        if (focus == cards_[flow].limit) ApplyLimitText(focus, app_.Channel(static_cast<Flow>(flow)).limit);
+    if (focus == peaks_.limit) ApplyLimitText(focus, app_.Channel(Flow::Output).peakLimit);
 }
 
 void MainWindow::OnCommand(int id, int code) {
@@ -359,8 +413,7 @@ void MainWindow::OnCommand(int id, int code) {
         return;
     }
     if (id == IDOK) {   // Eingabetaste im Zahlenfeld
-        for (int flow = 0; flow < 2; flow++)
-            if (GetFocus() == cards_[flow].limit) ApplyLimitText(flow);
+        ApplyTypedNumbers(GetFocus());
         return;
     }
 
@@ -393,12 +446,30 @@ void MainWindow::OnCommand(int id, int code) {
         }
         break;
     case kIdLimit:
-        if (code == EN_KILLFOCUS) ApplyLimitText(flow);
+        if (code == EN_KILLFOCUS) ApplyLimitText(card.limit, settings.limit);
+        break;
+    case kIdPeak:
+        if (code == BN_CLICKED) {
+            settings.peakEnabled = Button_GetCheck(peaks_.enabled) == BST_CHECKED;
+            app_.Changed(true);
+        }
+        break;
+    case kIdPeakLimit:
+        if (code == EN_KILLFOCUS) ApplyLimitText(peaks_.limit, settings.peakLimit);
         break;
     }
 }
 
 void MainWindow::OnSlider(HWND slider) {
+    if (slider == peaks_.slider) {
+        int position = static_cast<int>(SendMessageW(slider, TBM_GETPOS, 0, 0));
+        ChannelSettings& out = app_.Channel(Flow::Output);
+        if (position == out.peakLimit) return;
+        out.peakLimit = position;
+        SetWindowTextW(peaks_.limit, std::to_wstring(position).c_str());
+        app_.Changed(false);
+        return;
+    }
     for (int flow = 0; flow < 2; flow++) {
         if (cards_[flow].slider != slider) continue;
         int position = static_cast<int>(SendMessageW(slider, TBM_GETPOS, 0, 0));
@@ -449,8 +520,8 @@ LRESULT MainWindow::OnCustomDraw(NMHDR* header) {
     HWND control = header->hwndFrom;
     bool focus = (draw->uItemState & CDIS_FOCUS) && !(SendMessageW(control, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS);
 
-    for (int flow = 0; flow < 2; flow++) {
-        if (control != cards_[flow].slider) continue;
+    for (HWND slider : {cards_[0].slider, cards_[1].slider, peaks_.slider}) {
+        if (control != slider) continue;
         if (draw->dwDrawStage != CDDS_PREPAINT) return CDRF_DODEFAULT;
         // Alles auf einmal: nach eigenen Einzelteilen würde die Trackbar den Hintergrund darüberfüllen.
         RECT client, channel, thumb;
@@ -474,7 +545,7 @@ LRESULT MainWindow::OnCustomDraw(NMHDR* header) {
     if (draw->dwDrawStage != CDDS_PREPAINT) return CDRF_DODEFAULT;
     int id = static_cast<int>(header->idFrom);
     bool onCard = id < kIdStartMinimized;
-    if (id % 100 == kIdEnabled || !onCard) {
+    if (id % 100 == kIdEnabled || id % 100 == kIdPeak || !onCard) {
         RECT rect;
         GetClientRect(control, &rect);
         DrawCheckBox(draw->hdc, control, rect, onCard ? kCard : kPage, focus);
@@ -490,7 +561,7 @@ void MainWindow::PaintCard(HDC dc, int flow) {
         Gdiplus::Graphics g(dc);
         g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
         RoundRect(g, kCard, static_cast<float>(S(kCardX)), static_cast<float>(S(y)), static_cast<float>(S(kCardWidth)),
-                  static_cast<float>(S(kCardHeight)), static_cast<float>(S(12)));
+                  static_cast<float>(S(CardHeight(flow))), static_cast<float>(S(12)));
         RoundRect(g, kField, static_cast<float>(S(x + width - 72)), static_cast<float>(S(y + 91)),
                   static_cast<float>(S(54)), static_cast<float>(S(28)), static_cast<float>(S(6)));
 
@@ -503,7 +574,22 @@ void MainWindow::PaintCard(HDC dc, int flow) {
         float marker = static_cast<float>(S(3));
         float mx = std::clamp(left + w * card.marker / 100.0f - marker / 2, left, left + w - marker);
         RoundRect(g, kText, mx, top - S(3), marker, h + S(6), marker / 2);
+
+        if (flow == 0) {
+            // Trennlinie, Zahlenfeld und Signalpegel mit Marke bei der Schwelle
+            RoundRect(g, kTrack, left, static_cast<float>(S(y + 186)), w, static_cast<float>(S(1)), 0);
+            RoundRect(g, kField, static_cast<float>(S(x + width - 72)), static_cast<float>(S(y + 227)),
+                      static_cast<float>(S(54)), static_cast<float>(S(28)), static_cast<float>(S(6)));
+            float peakTop = static_cast<float>(S(y + 266));
+            RoundRect(g, kTrack, left, peakTop, w, h, h / 2);
+            float peak = w * std::clamp(peaks_.level, 0.0f, 100.0f) / 100.0f;
+            bool above = peaks_.level > peaks_.marker;
+            if (peak >= 1) RoundRect(g, above ? kLimit : kAccent, left, peakTop, std::max(peak, h), h, h / 2);
+            float px = std::clamp(left + w * peaks_.marker / 100.0f - marker / 2, left, left + w - marker);
+            RoundRect(g, kText, px, peakTop - S(3), marker, h + S(6), marker / 2);
+        }
     }
+    if (flow == 0) Text(dc, L"%", R(x + width - 14, y + 231, 14, 20), fontText_, kText, DT_RIGHT | DT_VCENTER);
     Text(dc, L"%", R(x + width - 14, y + 95, 14, 20), fontText_, kText, DT_RIGHT | DT_VCENTER);
     RECT row = R(x, y + 156, width, 22);
     Text(dc, card.volumeText, row, fontText_, kMuted, DT_LEFT | DT_VCENTER);
@@ -622,8 +708,7 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         return 0;
     case WM_APP:
         // Eine gerade getippte Zahl nicht verlieren.
-        for (int flow = 0; flow < 2; flow++)
-            if (GetFocus() == cards_[flow].limit) ApplyLimitText(flow);
+        ApplyTypedNumbers(GetFocus());
         app_.HideToTray();   // löscht this
         return 0;
     }

@@ -129,6 +129,113 @@ void Watching() {
     }
 }
 
+void Peaks() {
+    CHECK(PeakPercent(1.0f) == 100 && PeakPercent(0) == 0);
+    CHECK(std::fabs(PeakThresholdDb(75) + 10) < 0.01f);
+    auto Near = [](float a, float b) { return std::fabs(a - b) < 0.6f; };
+    ChannelSettings settings = Watch(L"a", L"Box", 60, false);
+    settings.peakEnabled = true;
+    settings.peakLimit = 75;   // -10 dB
+
+    {   // leise bleibt unberührt, laut senkt, danach langsam zurück
+        FakeSystem system;
+        FakeState& box = system.Plug(Flow::Output, L"a", L"Box", 60);
+        auto service = Service(system);
+        service.Configure(Flow::Output, settings);
+        service.Tick();
+        CHECK(service.WantsPeaks());
+        box.peak = 0.2f;
+        g_now += 15;
+        CHECK(!service.PeakTick() && box.writes == 0);
+        box.peak = 1.0f;   // 10 dB zu laut -> 20 % tiefer
+        g_now += 15;
+        CHECK(service.PeakTick());
+        CHECK(Near(box.volume, 40));
+        service.Tick();
+        CHECK(service.Latest().output.status.damping);
+        box.peak = 0.1f;
+        g_now += 200;   // Haltezeit
+        service.PeakTick();
+        CHECK(Near(box.volume, 40));
+        float before = box.volume;
+        for (int i = 0; i < 60; i++) {
+            g_now += 15;
+            service.PeakTick();
+        }
+        CHECK(box.volume > before && box.volume < 60);
+        for (int i = 0; i < 100; i++) {
+            g_now += 15;
+            service.PeakTick();
+        }
+        CHECK(box.volume == 60);
+        service.Tick();
+        CHECK(!service.Latest().output.status.damping);
+    }
+    {   // selbst verstellt: neue Wahl, auch nach dem Zurückfahren
+        FakeSystem system;
+        FakeState& box = system.Plug(Flow::Output, L"a", L"Box", 60);
+        auto service = Service(system);
+        service.Configure(Flow::Output, settings);
+        service.Tick();
+        box.peak = 1.0f;
+        g_now += 15;
+        service.PeakTick();
+        box.volume = 80;
+        g_now += 15;
+        service.PeakTick();
+        CHECK(Near(box.volume, 60));   // von 80 um 10 dB
+        service.SetPaused(true);
+        service.Tick();
+        CHECK(box.volume == 80);
+        CHECK(!service.WantsPeaks());
+    }
+    {   // abschalten, Beenden und Gerätewechsel stellen zurück
+        FakeSystem system;
+        FakeState& box = system.Plug(Flow::Output, L"a", L"Box", 60);
+        box.peak = 1.0f;
+        {
+            auto service = Service(system);
+            service.Configure(Flow::Output, settings);
+            service.Tick();
+            service.PeakTick();
+            ChannelSettings off = settings;
+            off.peakEnabled = false;
+            service.Configure(Flow::Output, off);
+            service.Tick();
+            CHECK(box.volume == 60);
+            service.Configure(Flow::Output, settings);
+            service.Tick();
+            g_now += 15;
+            service.PeakTick();
+            CHECK(box.volume < 60);
+            service.MarkDevicesDirty();
+            service.Tick();
+            CHECK(box.volume == 60);
+            g_now += 15;
+            service.PeakTick();
+            CHECK(box.volume < 60);
+        }
+        CHECK(box.volume == 60);
+    }
+    {   // mit Limiter: nie über das Maximum zurück
+        FakeSystem system;
+        FakeState& box = system.Plug(Flow::Output, L"a", L"Box", 60);
+        auto service = Service(system);
+        ChannelSettings both = settings;
+        both.enabled = true;
+        service.Configure(Flow::Output, both);
+        service.Tick();
+        box.peak = 1.0f;
+        g_now += 15;
+        service.PeakTick();
+        both.limit = 50;
+        service.Configure(Flow::Output, both);
+        service.Tick();
+        service.Release();
+        CHECK(box.volume == 50);
+    }
+}
+
 void Display() {
     const Strings& de = TextsFor(Language::German);
     FlowState state;
@@ -155,6 +262,13 @@ void Display() {
     connected.limiting = true;
     CHECK(StatusText(settings, connected, false, de) == L"Limit greift");
     CHECK(StatusText(settings, connected, false, TextsFor(Language::English)) == L"Limiting");
+    connected.damping = true;
+    CHECK(StatusText(settings, connected, false, de) == L"Dämpft Spitze");
+    settings.enabled = false;
+    settings.peakEnabled = true;
+    CHECK(StatusText(settings, connected, false, de) == L"Dämpft Spitze");
+    connected.damping = connected.limiting = false;
+    CHECK(StatusText(settings, connected, false, de) == L"Überwacht");
 
     CHECK(ResolveLanguage("", "de") == Language::German);
     CHECK(ResolveLanguage("", "ja") == Language::Japanese);
@@ -172,7 +286,7 @@ void Display() {
         for (const wchar_t* text : {t.subtitle, t.output, t.input, t.limiterOn, t.maximum, t.current, t.noDevice,
                                     t.notConnected, t.off, t.paused, t.limiting, t.watching, t.missingSuffix,
                                     t.startMinimized, t.startWithWindows, t.open, t.pause, t.resume, t.exit,
-                                    t.pausedSuffix, t.trayHint})
+                                    t.pausedSuffix, t.trayHint, t.peakOn, t.peakFrom, t.damping})
             CHECK(text && *text);
         CHECK(wcslen(t.trayHint) < 256 && wcslen(t.pausedSuffix) + 7 < 128);   // Grenzen von Windows
     }
@@ -182,6 +296,8 @@ void SettingsText() {
     Settings settings;
     settings.output = {true, L"{0.0.0}.{abc}", L"Lautsprecher (Gerät = 2) 🎧", 35};
     settings.input.limit = 80;
+    settings.output.peakEnabled = true;
+    settings.output.peakLimit = 62;
     settings.startMinimized = settings.startWithWindows = settings.closeHintShown = true;
     settings.language = "en";
     CHECK(Parse(Serialize(settings)) == settings);
@@ -218,6 +334,7 @@ int wmain() {
     SetConsoleOutputCP(CP_UTF8);
     Rule();
     Watching();
+    Peaks();
     Display();
     SettingsText();
     AutostartEntry();

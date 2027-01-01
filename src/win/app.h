@@ -38,6 +38,7 @@ public:
 
     bool Start();
     void Tick();
+    void PeakTick();
     HWND Host() const { return host_; }
 
     // Für das Fenster
@@ -82,6 +83,7 @@ private:
     HICON iconActive_ = nullptr, iconPaused_ = nullptr;
     UINT taskbarCreated_ = 0;
     bool soonPending_ = false;
+    bool peakTimer_ = false;
 };
 
 }  // namespace hushlid

@@ -11,9 +11,11 @@ namespace {
 constexpr UINT_PTR kTimerFallback = 1;   // falls ein Ereignis ausbleibt
 constexpr UINT_PTR kTimerSoon = 2;       // bündelt Ereignisse, verhindert Dauerschleifen
 constexpr UINT_PTR kTimerSave = 3;
+constexpr UINT_PTR kTimerPeak = 4;       // nur beim Spitzen-Dämpfen
 constexpr UINT kFallbackMs = 500;
 constexpr UINT kSoonMs = 20;
 constexpr UINT kSaveMs = 400;
+constexpr UINT kPeakMs = 15;
 constexpr UINT kTrayId = 1;
 enum MenuId { kMenuOpen = 1, kMenuPause, kMenuExit };
 
@@ -109,6 +111,20 @@ void App::Tick() {
         }
 
     if (changed && window_) window_->Refresh();
+
+    // Der schnelle Zeitgeber läuft nur, solange Spitzen gedämpft werden sollen.
+    bool wanted = service_->WantsPeaks();
+    if (wanted != peakTimer_) {
+        peakTimer_ = wanted;
+        if (wanted) SetTimer(host_, kTimerPeak, kPeakMs, nullptr);
+        else KillTimer(host_, kTimerPeak);
+    }
+}
+
+void App::PeakTick() {
+    if (!service_) return;
+    if (service_->PeakTick()) Tick();
+    if (window_) window_->SetLevel(service_->PeakLevel());
 }
 
 void App::Configure() {
@@ -259,6 +275,10 @@ LRESULT App::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         }
         return 0;
     case WM_TIMER:
+        if (wParam == kTimerPeak) {
+            PeakTick();
+            return 0;
+        }
         if (wParam == kTimerSoon) {
             KillTimer(host_, kTimerSoon);
             soonPending_ = false;
@@ -277,7 +297,10 @@ LRESULT App::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         else if (LOWORD(lParam) == WM_RBUTTONUP) TrayMenu();
         return 0;
     case WM_ENDSESSION:
-        if (wParam) Flush();
+        if (wParam) {
+            Flush();
+            service_->Release();   // Windows merkt sich sonst den gesenkten Wert
+        }
         return 0;
     case WM_CLOSE:   // z. B. taskkill ohne /F
         Flush();

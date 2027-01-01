@@ -19,6 +19,9 @@ enum ControlId {
     kIdDevice = 2,
     kIdSlider = 3,
     kIdLimit = 4,
+    kIdPeak = 5,          // die drei nur in der Ausgabe-Karte
+    kIdPeakSlider = 6,
+    kIdPeakLimit = 7,
     kIdStartMinimized = 300,
     kIdStartWithWindows = 301,
     kIdLanguage = 302,
@@ -33,6 +36,7 @@ public:
     void Show();
     void Refresh();   // Anzeige an Einstellungen und Zustand angleichen
     void ApplyTexts();   // nach einem Sprachwechsel
+    void SetLevel(float level);   // Balken "Ab Pegel"
     bool HandleDialogMessage(MSG& message);
     HWND Handle() const { return window_; }
     HWND Control(int id) const { return GetDlgItem(window_, id); }
@@ -46,13 +50,23 @@ private:
         int marker = -1;
         std::wstring volumeText, statusText;
     };
+    // Zusatz der Ausgabe-Karte
+    struct Peaks {
+        HWND enabled = nullptr, label = nullptr, slider = nullptr, limit = nullptr;
+        float level = 0;
+        int marker = -1;
+        ULONGLONG drawn = 0;
+    };
 
     static LRESULT CALLBACK Proc(HWND, UINT, WPARAM, LPARAM);
     LRESULT OnMessage(UINT message, WPARAM wParam, LPARAM lParam);
     LRESULT OnCustomDraw(NMHDR* header);
     void OnCommand(int id, int code);
     void OnSlider(HWND slider);
-    void ApplyLimitText(int flow);
+    void ApplyLimitText(HWND edit, int& value);
+    void ApplyTypedNumbers(HWND focus);
+    void SyncSlider(HWND slider, HWND edit, int value);
+    RECT LevelRect() const;
     void CreateControls();
     void Layout();
     int TextWidth(const wchar_t* text, HFONT font) const;   // in Pixeln bei 96 dpi
@@ -68,6 +82,7 @@ private:
     HWND window_ = nullptr;
     HWND startMinimized_ = nullptr, startWithWindows_ = nullptr, language_ = nullptr;
     Card cards_[2];
+    Peaks peaks_;
     int dpi_ = 96;
     HFONT fontText_ = nullptr, fontBold_ = nullptr, fontTitle_ = nullptr;
     HBRUSH brushPage_ = nullptr, brushCard_ = nullptr, brushField_ = nullptr;

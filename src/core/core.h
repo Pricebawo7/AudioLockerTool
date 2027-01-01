@@ -22,6 +22,9 @@ struct IAudioDevice {
     virtual const std::wstring& Id() const = 0;
     virtual bool GetVolume(float& percent) = 0;   // Windows-Regler, 0-100
     virtual bool SetVolume(float percent) = 0;
+    virtual bool GetPeak(float& peak) = 0;   // Signal 0-1, gemessen vor dem Regler
+    virtual bool GetVolumeDb(float& db) = 0;
+    virtual bool SetVolumeDb(float db) = 0;
 };
 
 struct IAudioSystem {
@@ -41,6 +44,7 @@ struct Strings {
     const wchar_t *noDevice, *notConnected, *off, *paused, *limiting, *watching, *missingSuffix;
     const wchar_t *startMinimized, *startWithWindows;
     const wchar_t *open, *pause, *resume, *exit, *pausedSuffix, *trayHint;
+    const wchar_t *peakOn, *peakFrom, *damping;
 };
 
 const Strings& TextsFor(Language language);
@@ -62,12 +66,40 @@ inline bool IsAbove(float volume, int limit) { return volume > limit + kToleranc
 // Rückgabe false, wenn das Gerät nicht mehr antwortet.
 bool Enforce(IAudioDevice& device, int limit, bool& written);
 
+// ---- Spitzen ----
+
+// Pegelskala 0-100 für -40 dB bis 0 dB Vollausschlag.
+inline constexpr float kPeakRangeDb = 40.0f;
+float PeakThresholdDb(int threshold);
+float PeakPercent(float peak);
+
+// Liegt das Signal über der Schwelle, wird der Regler um den Überschuss gesenkt und
+// danach langsam auf den vorherigen Wert zurückgefahren, nie höher.
+class PeakGuard {
+public:
+    static constexpr long long kHoldMs = 600;
+    static constexpr float kReleaseDbPerSecond = 15.0f;
+
+    // cap = höchster Wert beim Zurückfahren. Rückgabe false, wenn das Gerät nicht antwortet.
+    bool Step(IAudioDevice& device, int threshold, int cap, long long now);
+    bool Release(IAudioDevice& device, int cap);
+    bool Active() const { return reduction_ > 0; }
+    float Level() const { return level_; }
+    void ClearLevel() { level_ = 0; }
+
+private:
+    float base_ = 0, baseDb_ = 0, written_ = 0, reduction_ = 0, level_ = 0;
+    long long holdUntil_ = 0, last_ = 0;
+};
+
 // ---- Einstellungen ----
 
 struct ChannelSettings {
     bool enabled = false;
     std::wstring deviceId, deviceName;   // leer = noch nichts gewählt
     int limit = 50;
+    bool peakEnabled = false;   // Spitzen dämpfen (nur Ausgabe)
+    int peakLimit = 75;
     bool operator==(const ChannelSettings&) const = default;
 };
 
@@ -116,6 +148,7 @@ struct ChannelStatus {
     std::wstring deviceId;
     float volume = 0;
     bool limiting = false;
+    bool damping = false;
     bool operator==(const ChannelStatus&) const = default;
 };
 
@@ -138,6 +171,7 @@ public:
     static constexpr long long kHitDisplayMs = 1500;
 
     LimiterService(IAudioSystem& system, std::function<long long()> clock) : system_(system), clock_(std::move(clock)) {}
+    ~LimiterService() { Release(); }
 
     void Configure(Flow flow, const ChannelSettings& settings) { channels_[static_cast<int>(flow)].pending = settings; }
     void SetPaused(bool paused) { paused_ = paused; }
@@ -148,6 +182,12 @@ public:
     bool Tick();
     const Snapshot& Latest() const { return latest_; }
 
+    // Spitzen: häufig aufrufen, solange WantsPeaks gilt. True, wenn Dämpfen beginnt oder endet.
+    bool PeakTick();
+    bool WantsPeaks() const;
+    float PeakLevel() const { return channels_[0].guard.Level(); }
+    void Release();   // gedämpfte Regler zurückstellen
+
 private:
     struct Channel {
         ChannelSettings pending, applied;
@@ -156,8 +196,11 @@ private:
         float volume = 0;
         std::vector<DeviceInfo> devices;
         std::wstring defaultId;
+        PeakGuard guard;
     };
 
+    static int Cap(const ChannelSettings& s) { return s.enabled ? s.limit : 100; }
+    void Drop(Channel& channel);
     void Relist();
     FlowState Update(Channel& channel);
 

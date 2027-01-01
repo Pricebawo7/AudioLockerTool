@@ -1,6 +1,7 @@
 #include "core.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 
 namespace hushlid {
@@ -19,6 +20,57 @@ bool Enforce(IAudioDevice& device, int limit, bool& written) {
         if (!IsAbove(volume, limit)) break;
     }
     return true;
+}
+
+// ---- Spitzen ----
+
+float PeakThresholdDb(int threshold) { return (threshold - 100) * kPeakRangeDb / 100.0f; }
+
+float PeakPercent(float peak) {
+    if (peak <= 0) return 0;
+    return std::clamp(100.0f + 20.0f * std::log10(peak) * 100.0f / kPeakRangeDb, 0.0f, 100.0f);
+}
+
+bool PeakGuard::Step(IAudioDevice& device, int threshold, int cap, long long now) {
+    float peak = 0, percent = 0;
+    if (!device.GetPeak(peak)) return false;
+    level_ = PeakPercent(peak);
+    long long elapsed = std::min(now - last_, 100LL);
+    last_ = now;
+
+    float need = peak > 0 ? std::max(0.0f, 20.0f * std::log10(peak) - PeakThresholdDb(threshold)) : 0.0f;
+    if (reduction_ <= 0 && need <= 0.5f) return true;   // Normalfall: nur den Pegel lesen
+
+    if (!device.GetVolume(percent)) return false;
+    // Hat jemand den Regler bewegt, ist das die neue Wahl.
+    if (reduction_ > 0 && std::fabs(percent - written_) > kTolerance) reduction_ = 0;
+
+    float target = reduction_;
+    if (need > 0 && need >= reduction_ - 1.0f) {   // ohne Überschuss nie halten
+        holdUntil_ = now + kHoldMs;
+        if (need > reduction_ + 0.5f) target = need;
+    } else if (now >= holdUntil_) {
+        target = std::max(need, reduction_ - kReleaseDbPerSecond * elapsed / 1000.0f);
+    }
+    if (target == reduction_) return true;
+    if (target < 0.25f) return Release(device, cap);
+
+    if (reduction_ <= 0) {
+        base_ = percent;
+        if (!device.GetVolumeDb(baseDb_)) return false;
+    }
+    if (!device.SetVolumeDb(baseDb_ - target) || !device.GetVolume(written_)) return false;
+    reduction_ = target;
+    return true;
+}
+
+bool PeakGuard::Release(IAudioDevice& device, int cap) {
+    if (reduction_ <= 0) return true;
+    reduction_ = 0;
+    float percent = 0;
+    if (!device.GetVolume(percent)) return false;
+    if (std::fabs(percent - written_) > kTolerance) return true;   // inzwischen selbst verstellt
+    return device.SetVolume(std::min(base_, static_cast<float>(cap)));
 }
 
 // ---- UTF-8 ----
@@ -88,17 +140,23 @@ void WriteChannel(std::string& out, const std::string& prefix, const ChannelSett
     Write(out, prefix + ".device", ToUtf8(c.deviceId));
     Write(out, prefix + ".name", ToUtf8(c.deviceName));
     Write(out, prefix + ".limit", std::to_string(c.limit));
+    Write(out, prefix + ".peak", c.peakEnabled ? "1" : "0");
+    Write(out, prefix + ".peakLimit", std::to_string(c.peakLimit));
+}
+
+void ReadPercent(int& target, const std::string& value) {
+    char* end = nullptr;
+    long number = std::strtol(value.c_str(), &end, 10);
+    if (end != value.c_str()) target = static_cast<int>(std::clamp(number, 0L, 100L));
 }
 
 void ReadChannel(ChannelSettings& c, const std::string& key, const std::string& value) {
     if (key == "enabled") c.enabled = value == "1";
     else if (key == "device") c.deviceId = FromUtf8(value);
     else if (key == "name") c.deviceName = FromUtf8(value);
-    else if (key == "limit") {
-        char* end = nullptr;
-        long number = std::strtol(value.c_str(), &end, 10);
-        if (end != value.c_str()) c.limit = static_cast<int>(std::clamp(number, 0L, 100L));
-    }
+    else if (key == "limit") ReadPercent(c.limit, value);
+    else if (key == "peak") c.peakEnabled = value == "1";
+    else if (key == "peakLimit") ReadPercent(c.peakLimit, value);
 }
 
 }  // namespace
@@ -173,10 +231,38 @@ bool LimiterService::Tick() {
     return true;
 }
 
+bool LimiterService::WantsPeaks() const {
+    const Channel& out = channels_[0];
+    return !paused_ && out.pending.peakEnabled && out.device != nullptr;
+}
+
+bool LimiterService::PeakTick() {
+    if (!WantsPeaks()) return false;
+    Channel& out = channels_[0];
+    bool before = out.guard.Active();
+    if (!out.guard.Step(*out.device, out.pending.peakLimit, Cap(out.pending), clock_())) {
+        out.device.reset();
+        dirty_ = true;
+        return true;
+    }
+    return before != out.guard.Active();
+}
+
+void LimiterService::Release() {
+    for (Channel& channel : channels_)
+        if (channel.device) channel.guard.Release(*channel.device, Cap(channel.pending));
+}
+
+void LimiterService::Drop(Channel& channel) {
+    if (channel.device) channel.guard.Release(*channel.device, Cap(channel.pending));
+    channel.guard = {};
+    channel.device.reset();
+}
+
 void LimiterService::Relist() {
     for (int i = 0; i < 2; i++) {
         Channel& channel = channels_[i];
-        channel.device.reset();
+        Drop(channel);
         channel.devices = system_.List(static_cast<Flow>(i));
         channel.defaultId = system_.DefaultId(static_cast<Flow>(i));
     }
@@ -185,7 +271,7 @@ void LimiterService::Relist() {
 FlowState LimiterService::Update(Channel& channel) {
     const ChannelSettings& wanted = channel.pending;
     if (wanted.deviceId != channel.applied.deviceId || wanted.deviceName != channel.applied.deviceName) {
-        channel.device.reset();
+        Drop(channel);
         channel.lastHit = -1;
     }
     channel.applied = wanted;
@@ -214,9 +300,14 @@ FlowState LimiterService::Update(Channel& channel) {
             ok = Enforce(*channel.device, wanted.limit, written);
             if (written) channel.lastHit = clock_();
         }
+        if (ok && (!wanted.peakEnabled || paused_)) {
+            ok = channel.guard.Release(*channel.device, Cap(wanted));
+            channel.guard.ClearLevel();
+        }
         if (ok) ok = channel.device->GetVolume(channel.volume);
         if (!ok) {
             // Gerät mitten im Zugriff abgezogen: verwerfen und beim nächsten Lauf neu suchen.
+            channel.guard = {};
             channel.device.reset();
             dirty_ = true;
         }
@@ -231,6 +322,7 @@ FlowState LimiterService::Update(Channel& channel) {
         state.status.volume = channel.volume;
         state.status.limiting = wanted.enabled && !paused_ && channel.lastHit >= 0
                                 && clock_() - channel.lastHit < kHitDisplayMs;
+        state.status.damping = channel.guard.Active();
     }
     return state;
 }
@@ -269,8 +361,9 @@ DeviceList BuildDeviceList(const ChannelSettings& settings, const FlowState& sta
 
 std::wstring StatusText(const ChannelSettings& settings, const ChannelStatus& status, bool paused, const Strings& texts) {
     if (!status.connected) return settings.deviceId.empty() ? texts.noDevice : texts.notConnected;
-    if (!settings.enabled) return texts.off;
+    if (!settings.enabled && !settings.peakEnabled) return texts.off;
     if (paused) return texts.paused;
+    if (status.damping) return texts.damping;
     return status.limiting ? texts.limiting : texts.watching;
 }
 

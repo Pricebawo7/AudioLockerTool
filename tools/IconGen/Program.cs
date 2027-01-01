@@ -79,6 +79,7 @@ static void DrawBanner(DrawingContext dc)
 
     dc.DrawText(Text("Hushlid", 100, FontWeights.Bold, Rgb(0xF2, 0xF4, 0xF8)), new Point(264, 80));
     dc.DrawText(Text("Put a lid on your volume", 34, FontWeights.Normal, Rgb(0x9A, 0xA3, 0xB2)), new Point(270, 206));
+    dc.DrawText(Text("2 MB RAM  ·  under 0.5 % of one CPU core", 26, FontWeights.SemiBold, Rgb(0x2E, 0xC4, 0xB6)), new Point(270, 258));
 }
 
 static FormattedText Text(string text, double size, FontWeight weight, Brush brush) => new(

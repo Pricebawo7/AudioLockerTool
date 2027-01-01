@@ -208,12 +208,31 @@ int wmain(int argc, wchar_t** argv) {
         app.TogglePause();
         CHECK(box->volume == 40);
 
+        // Spitzen dämpfen: Schwelle stellen, einschalten, lautes Signal senkt, leises gibt frei.
+        HWND peakSlider = control(kIdOutput + kIdPeakSlider);
+        SendMessageW(peakSlider, TBM_SETPOS, TRUE, 70);
+        SendMessageW(handle, WM_HSCROLL, TB_THUMBTRACK, reinterpret_cast<LPARAM>(peakSlider));
+        CHECK(TextOf(control(kIdOutput + kIdPeakLimit)) == L"70");
+        SendMessageW(control(kIdOutput + kIdPeak), BM_CLICK, 0, 0);
+        box->peak = 1.0f;
+        Pump(200);
+        CHECK(box->volume < 20);   // 12 dB unter 40 %
+        box->peak = 0.05f;
+        Pump(2500);
+        CHECK(box->volume == 40);
+        Pump(500);
+        saved = Parse(ReadAll(directory + L"\\settings.ini"));
+        CHECK(saved.output.peakEnabled && saved.output.peakLimit == 70);
+        SendMessageW(control(kIdOutput + kIdPeak), BM_CLICK, 0, 0);
+        CHECK(!app.Channel(Flow::Output).peakEnabled);
+
         if (argc > 1 && !(argc > 2 && std::wstring(argv[2]) == L"all")) {
+            SendMessageW(control(kIdOutput + kIdPeak), BM_CLICK, 0, 0);
+            box->peak = 0.9f;
             app.Channel(Flow::Input).limit = 60;
             app.Changed(true);
-            box->volume = 95;
-            app.Tick();   // Anzeige "Limit greift"
-            Pump(100);
+            box->volume = 40;
+            Pump(300);   // Anzeige "Dämpft Spitze" mit Pegelbalken
             SetFocus(nullptr);   // kein Fokusrahmen vom letzten Testklick im Bild
             Pump(50);
             CHECK(SavePng(app.Window()->Handle(), argv[1]));
@@ -232,7 +251,8 @@ int wmain(int argc, wchar_t** argv) {
         // In jeder Sprache passen die Beschriftungen.
         for (int i = 0; i < kLanguageCount; i++) {
             select(i);
-            for (int id : {int{kIdStartMinimized}, int{kIdStartWithWindows}, kIdOutput + kIdEnabled, kIdInput + kIdEnabled})
+            for (int id : {int{kIdStartMinimized}, int{kIdStartWithWindows}, kIdOutput + kIdEnabled, kIdInput + kIdEnabled,
+                           kIdOutput + kIdPeak})
                 CHECK(Fits(control(id)));
             for (HWND child = GetWindow(app.Window()->Handle(), GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
                 wchar_t type[32];

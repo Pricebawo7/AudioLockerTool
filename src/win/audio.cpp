@@ -6,6 +6,16 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
+
+// Pegelmesser von Windows; die MinGW-Header deklarieren nur den Namen.
+struct IAudioMeterInformation : public IUnknown {
+    virtual HRESULT STDMETHODCALLTYPE GetPeakValue(float*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE GetMeteringChannelCount(UINT*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE GetChannelsPeakValues(UINT32, float*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE QueryHardwareSupport(DWORD*) = 0;
+};
+__CRT_UUID_DECL(IAudioMeterInformation, 0xC02216F6, 0x8C67, 0x4B5B, 0x9D, 0x00, 0xD0, 0x08, 0xE7, 0x3E, 0x00, 0x64)
 
 namespace hushlid {
 namespace {
@@ -111,6 +121,13 @@ public:
         if (FAILED(device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr,
                                     reinterpret_cast<void**>(volume_.Out()))))
             return false;
+        device->AddRef();   // für den Pegelmesser, der erst bei Bedarf geöffnet wird
+        *device_.Out() = device;
+        float step = 0;
+        if (FAILED(volume_->GetVolumeRange(&minDb_, &maxDb_, &step))) {
+            minDb_ = -96;
+            maxDb_ = 0;
+        }
         return SUCCEEDED(volume_->RegisterControlChangeNotify(callback_));
     }
 
@@ -132,10 +149,26 @@ public:
         return SUCCEEDED(volume_->SetMasterVolumeLevelScalar(std::clamp(percent / 100.0f, 0.0f, 1.0f), nullptr));
     }
 
+    bool GetPeak(float& peak) override {
+        if (!meter_ && FAILED(device_->Activate(__uuidof(IAudioMeterInformation), CLSCTX_ALL, nullptr,
+                                                reinterpret_cast<void**>(meter_.Out()))))
+            return false;
+        return SUCCEEDED(meter_->GetPeakValue(&peak));
+    }
+
+    bool GetVolumeDb(float& db) override { return SUCCEEDED(volume_->GetMasterVolumeLevel(&db)); }
+
+    bool SetVolumeDb(float db) override {
+        return SUCCEEDED(volume_->SetMasterVolumeLevel(std::clamp(db, minDb_, maxDb_), nullptr));
+    }
+
 private:
     std::wstring id_;
     VolumeCallback* callback_;
+    ComPtr<IMMDevice> device_;
     ComPtr<IAudioEndpointVolume> volume_;
+    ComPtr<IAudioMeterInformation> meter_;
+    float minDb_ = -96, maxDb_ = 0;
 };
 
 class WindowsAudio final : public IAudioSystem {

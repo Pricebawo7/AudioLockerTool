@@ -30,6 +30,7 @@ struct FakeState {
     int writes = 0;
     bool broken = false;
     bool open = false;
+    float peak = 0;
 };
 
 class FakeDevice final : public hushlid::IAudioDevice {
@@ -47,6 +48,16 @@ public:
         state_.volume = state_.step > 0 ? std::fmin(100.0f, std::ceil(percent / state_.step) * state_.step) : percent;
         return true;
     }
+    bool GetPeak(float& peak) override {
+        peak = state_.peak;
+        return !state_.broken;
+    }
+    // Attrappe: 100 % = 0 dB, je Prozent ein halbes dB
+    bool GetVolumeDb(float& db) override {
+        db = (state_.volume - 100) * 0.5f;
+        return !state_.broken;
+    }
+    bool SetVolumeDb(float db) override { return SetVolume(std::fmax(0.0f, 100 + db * 2)); }
 
 private:
     std::wstring id_;

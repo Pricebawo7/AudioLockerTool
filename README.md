@@ -1,15 +1,93 @@
 ![Hushlid](docs/banner.png)
 
-# Hushlid
+# Hushlid – volume limiter for Windows
+
+**English** · [Deutsch](#deutsch)
+
+Hushlid puts a lid on your Windows volume. Set a maximum for your speakers or headphones and for your
+microphone. When Windows, a game, Discord, Zoom or anything else raises the slider above it, Hushlid turns
+it back down right away. Lower values are left alone.
+
+**Tiny:** a single portable exe of about 0.6 MB, no installation, no runtime. In the tray it uses about 2 MB
+of private memory (13 MB working set). Written in C++ on the plain Windows API.
+
+The user interface is currently **German only**.
+
+<img src="docs/screenshot.png" alt="Hushlid window with volume limits for output and microphone" width="380">
+
+## What it helps with
+
+- Limit the maximum volume of headphones or speakers
+- Stop apps from changing your microphone volume (Discord, Zoom, Teams, games)
+- Avoid sudden jumps to full volume after plugging in a USB headset
+
+## Features
+
+- Separate limit (0-100 %) for output device and microphone
+- Reacts to Windows volume events, plus a check every 500 ms
+- Live level display with a limit marker
+- Tray icon: open, pause, quit
+- Start minimized and start with Windows (no admin rights)
+- Survives unplugging and replugging USB headsets
+- Dark user interface
+
+## Usage
+
+Put `Hushlid.exe` into a permanent folder and start it. Requires Windows 10 or 11 (64 bit).
+There is no download yet: build the exe yourself, see below.
+
+The file is not signed, so Windows SmartScreen may warn on first start.
+
+Closing or minimizing the window keeps Hushlid running in the tray. Quit by right-clicking the tray icon.
+
+**Uninstall:** untick „Mit Windows starten“, quit Hushlid, then delete the exe and, if you like, the settings
+folder `%AppData%\Hushlid`.
+
+## Limitations
+
+- It limits the Windows volume slider of a device. It is not an audio compressor.
+- Per-app volume (mixer, Discord internal) is not touched.
+- Hardware volume wheels on some headsets bypass Windows.
+- Only the selected devices are watched.
+- Short spikes of a few milliseconds can occur before the volume is turned down. **No guaranteed hearing protection.**
+
+## Build
+
+You only need [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw):
+
+```powershell
+winget install MartinStorsjo.LLVM-MinGW.UCRT
+powershell -ExecutionPolicy Bypass -File build.ps1 -Test
+```
+
+The result is `publish\Hushlid.exe`. Without `-Test` it only builds.
+
+To regenerate icon and banner (also needs the [.NET SDK 10](https://dotnet.microsoft.com/download)):
+
+```powershell
+dotnet run --project tools/IconGen -- .
+```
+
+| Folder | Content |
+|---|---|
+| `src/core` | limiter logic and settings, no Windows dependencies |
+| `src/win` | window, tray, audio (Core Audio), autostart |
+| `src/res` | icons, manifest, version info |
+| `tests` | logic and window tests with fake devices |
+| `tools/IconGen` | creates icon and banner |
+
+---
+
+## Deutsch
 
 Hushlid setzt einen Deckel auf die Windows-Lautstärke. Du legst für ein Ausgabe- und ein Eingabegerät ein
 Maximum fest. Hebt Windows, ein Spiel, Discord oder Zoom den Regler darüber, regelt Hushlid ihn sofort zurück.
 Werte unterhalb des Limits bleiben unverändert.
 
-**Klein und sparsam:** eine einzige exe mit rund 0,6 MB. Im Infobereich belegt sie etwa 2 MB privaten
-Arbeitsspeicher (13 MB Arbeitssatz). Geschrieben in C++ direkt auf der Windows-API.
+**Klein und sparsam:** eine einzige exe mit rund 0,6 MB, ohne Installation. Im Infobereich belegt sie etwa 2 MB
+privaten Arbeitsspeicher (13 MB Arbeitssatz).
 
-## Funktionen
+### Funktionen
 
 - Eigenes Limit (0-100 %) für Lautsprecher/Kopfhörer und für das Mikrofon
 - Reagiert auf Lautstärke-Ereignisse von Windows, zusätzlich Prüfung alle 500 ms
@@ -19,10 +97,10 @@ Arbeitsspeicher (13 MB Arbeitssatz). Geschrieben in C++ direkt auf der Windows-A
 - Übersteht das Ab- und Anstecken von USB-Headsets
 - Dunkle Oberfläche
 
-## Installation
+### Benutzen
 
-Es muss nichts installiert werden: `Hushlid.exe` in einen festen Ordner legen und starten.
-Voraussetzung ist Windows 10 oder 11 (64 Bit).
+`Hushlid.exe` in einen festen Ordner legen und starten. Voraussetzung ist Windows 10 oder 11 (64 Bit).
+Einen Download gibt es noch nicht: Die exe baust du selbst, siehe [Build](#build).
 
 Die Datei ist nicht signiert. Windows SmartScreen kann deshalb beim ersten Start warnen.
 
@@ -31,7 +109,7 @@ Schließen oder Minimieren legt das Fenster in den Infobereich. Beenden geht üb
 **Entfernen:** erst „Mit Windows starten“ abwählen, Hushlid beenden, dann die exe und bei Bedarf den Ordner
 `%AppData%\Hushlid` (Einstellungen) entfernen.
 
-## Grenzen
+### Grenzen
 
 - Begrenzt wird der Windows-Lautstärkeregler des Geräts. Hushlid ist kein Kompressor für das Tonsignal.
 - Die Lautstärke einzelner Apps (Mixer, Discord-intern) bleibt unberührt.
@@ -39,33 +117,6 @@ Schließen oder Minimieren legt das Fenster in den Infobereich. Beenden geht üb
 - Nur die ausgewählten Geräte werden überwacht.
 - Kurze Spitzen von wenigen Millisekunden vor dem Herunterregeln sind möglich. **Kein zugesicherter Gehörschutz.**
 
-## Selbst bauen
-
-Nötig ist nur [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw):
-
-```powershell
-winget install MartinStorsjo.LLVM-MinGW.UCRT
-powershell -ExecutionPolicy Bypass -File build.ps1 -Test
-```
-
-Das Ergebnis liegt in `publish\Hushlid.exe`. Ohne `-Test` wird nur gebaut.
-
-Icon und Banner neu erzeugen (braucht zusätzlich das [.NET SDK 10](https://dotnet.microsoft.com/download)):
-
-```powershell
-dotnet run --project tools/IconGen -- .
-```
-
-## Aufbau
-
-| Ordner | Inhalt |
-|---|---|
-| `src/core` | Limiter-Logik und Einstellungen, ohne Windows-Abhängigkeiten |
-| `src/win` | Fenster, Tray, Audio-Anbindung (Core Audio), Autostart |
-| `src/res` | Icons, Manifest, Versionsangaben |
-| `tests` | Logik- und Fenster-Tests mit Attrappen statt echter Geräte |
-| `tools/IconGen` | erzeugt Icon und Banner |
-
-## Lizenz
+## License / Lizenz
 
 [MIT](LICENSE).
